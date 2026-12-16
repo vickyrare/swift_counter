@@ -1,7 +1,10 @@
+import 'dart:async';
+
 import 'package:cloud_firestore/cloud_firestore.dart';
 import 'package:firebase_auth/firebase_auth.dart';
 import 'package:firebase_core/firebase_core.dart';
 import 'package:flutter/material.dart';
+import 'package:internet_connection_checker_plus/internet_connection_checker_plus.dart';
 
 Future<void> main() async {
   WidgetsFlutterBinding.ensureInitialized();
@@ -420,11 +423,30 @@ class _PilotHomeState extends State<PilotHome> {
   final TextEditingController _searchController = TextEditingController();
   int _tab = 0;
   String _category = 'All';
-  bool _online = true;
+  bool? _online;
+  StreamSubscription<InternetStatus>? _connectionSubscription;
   int _receiptSequence = 1;
 
   @override
+  void initState() {
+    super.initState();
+    _startConnectionMonitor();
+  }
+
+  Future<void> _startConnectionMonitor() async {
+    final connection = InternetConnection();
+    final hasInternetAccess = await connection.hasInternetAccess;
+    if (mounted) setState(() => _online = hasInternetAccess);
+    _connectionSubscription = connection.onStatusChange.listen((status) {
+      if (mounted) {
+        setState(() => _online = status == InternetStatus.connected);
+      }
+    });
+  }
+
+  @override
   void dispose() {
+    _connectionSubscription?.cancel();
     _searchController.dispose();
     super.dispose();
   }
@@ -474,7 +496,7 @@ class _PilotHomeState extends State<PilotHome> {
       lines: _cart.values.toList(growable: false),
       total: _total,
       paymentMethod: method,
-      syncState: _online ? 'Synced' : 'Pending sync',
+      syncState: _online == true ? 'Synced' : 'Pending sync',
     );
     setState(() {
       _receipts.insert(0, receipt);
@@ -614,19 +636,25 @@ class _PilotHomeState extends State<PilotHome> {
               Semantics(
                 label: 'Connection status',
                 child: TextButton.icon(
-                  onPressed: () => setState(() => _online = !_online),
+                  onPressed: null,
                   icon: Icon(
-                    _online
+                    _online == null
+                        ? Icons.sync_outlined
+                        : _online == true
                         ? Icons.cloud_done_outlined
                         : Icons.cloud_off_outlined,
-                    color: _online
+                    color: _online == true
                         ? const Color(0xFF15803D)
                         : const Color(0xFFB45309),
                   ),
                   label: Text(
-                    _online ? 'Online' : 'Offline',
+                    _online == null
+                        ? 'Checking'
+                        : _online == true
+                        ? 'Online'
+                        : 'Offline',
                     style: TextStyle(
-                      color: _online
+                      color: _online == true
                           ? const Color(0xFF15803D)
                           : const Color(0xFFB45309),
                     ),
@@ -998,7 +1026,7 @@ class _PilotHomeState extends State<PilotHome> {
         ),
         const SizedBox(height: 8),
         Text(
-          _online
+          _online == true
               ? 'All local pilot sales are synced.'
               : '${_receipts.where((receipt) => receipt.syncState == 'Pending sync').length} sale(s) awaiting sync.',
         ),
