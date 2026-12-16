@@ -44,3 +44,7 @@ app.*.map.json
 /android/app/debug
 /android/app/profile
 /android/app/release
+
+# Firebase service-account credentials are local only.
+/firebase-service-account.json
+/swiftcounter-8330a-firebase-adminsdk-fbsvc-45d4be0d65.json
