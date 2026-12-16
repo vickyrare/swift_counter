@@ -188,6 +188,10 @@ class _PilotHomeState extends State<PilotHome> {
     });
   }
 
+  void _removeLine(CartLine line) {
+    setState(() => _cart.remove(line.item.id));
+  }
+
   void _completeSale(String method) {
     if (_cart.isEmpty) return;
     final receipt = SaleReceipt(
@@ -506,7 +510,11 @@ class _PilotHomeState extends State<PilotHome> {
             : () => showModalBottomSheet<void>(
                 context: context,
                 isScrollControlled: true,
-                builder: (_) => SafeArea(child: _cartPanel()),
+                builder: (_) => StatefulBuilder(
+                  builder: (context, setSheetState) => SafeArea(
+                    child: _cartPanel(rebuildSheet: () => setSheetState(() {})),
+                  ),
+                ),
               ),
         child: Padding(
           padding: const EdgeInsets.all(4),
@@ -522,7 +530,7 @@ class _PilotHomeState extends State<PilotHome> {
     ),
   );
 
-  Widget _cartPanel() => Container(
+  Widget _cartPanel({VoidCallback? rebuildSheet}) => Container(
     color: Colors.white,
     padding: const EdgeInsets.all(20),
     child: Column(
@@ -563,13 +571,27 @@ class _PilotHomeState extends State<PilotHome> {
                           ),
                         ),
                         IconButton(
-                          onPressed: () => _changeQuantity(line, -1),
+                          onPressed: () {
+                            _changeQuantity(line, -1);
+                            rebuildSheet?.call();
+                          },
                           icon: const Icon(Icons.remove_circle_outline),
                         ),
                         Text('${line.quantity}'),
                         IconButton(
-                          onPressed: () => _changeQuantity(line, 1),
+                          onPressed: () {
+                            _changeQuantity(line, 1);
+                            rebuildSheet?.call();
+                          },
                           icon: const Icon(Icons.add_circle_outline),
+                        ),
+                        IconButton(
+                          tooltip: 'Remove ${line.item.name}',
+                          onPressed: () {
+                            _removeLine(line);
+                            rebuildSheet?.call();
+                          },
+                          icon: const Icon(Icons.delete_outline),
                         ),
                       ],
                     );
