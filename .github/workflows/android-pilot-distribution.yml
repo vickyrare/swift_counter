@@ -1,0 +1,59 @@
+name: Android pilot distribution
+
+on:
+  workflow_dispatch:
+    inputs:
+      release_notes:
+        description: Notes for pilot testers
+        required: false
+        default: Pilot build
+        type: string
+
+permissions:
+  contents: read
+
+jobs:
+  distribute:
+    runs-on: ubuntu-latest
+
+    steps:
+      - name: Check out source
+        uses: actions/checkout@v4
+
+      - name: Set up Java
+        uses: actions/setup-java@v4
+        with:
+          distribution: temurin
+          java-version: '17'
+
+      - name: Set up Flutter
+        uses: subosito/flutter-action@v2
+        with:
+          flutter-version: 3.32.5
+
+      - name: Install dependencies and test
+        run: |
+          flutter pub get
+          flutter analyze
+          flutter test
+
+      - name: Build Android pilot APK
+        run: flutter build apk --debug
+
+      - name: Distribute through Firebase App Distribution
+        env:
+          FIREBASE_SERVICE_ACCOUNT_JSON: ${{ secrets.FIREBASE_SERVICE_ACCOUNT_JSON }}
+          FIREBASE_APP_DISTRIBUTION_GROUPS: ${{ secrets.FIREBASE_APP_DISTRIBUTION_GROUPS }}
+          RELEASE_NOTES: ${{ inputs.release_notes }}
+        run: |
+          set -euo pipefail
+          test -n "$FIREBASE_SERVICE_ACCOUNT_JSON"
+          test -n "$FIREBASE_APP_DISTRIBUTION_GROUPS"
+          credentials_file="$RUNNER_TEMP/firebase-service-account.json"
+          printf '%s' "$FIREBASE_SERVICE_ACCOUNT_JSON" > "$credentials_file"
+          export GOOGLE_APPLICATION_CREDENTIALS="$credentials_file"
+          npx firebase-tools@latest appdistribution:distribute \
+            build/app/outputs/flutter-apk/app-debug.apk \
+            --app 1:522465775172:android:900568f5fd191742d43611 \
+            --groups "$FIREBASE_APP_DISTRIBUTION_GROUPS" \
+            --release-notes "$RELEASE_NOTES"

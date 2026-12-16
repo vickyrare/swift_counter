@@ -1,0 +1,39 @@
+{
+  "project_info": {
+    "project_number": "522465775172",
+    "project_id": "swiftcounter-8330a",
+    "storage_bucket": "swiftcounter-8330a.firebasestorage.app"
+  },
+  "client": [
+    {
+      "client_info": {
+        "mobilesdk_app_id": "1:522465775172:android:900568f5fd191742d43611",
+        "android_client_info": {
+          "package_name": "com.cistemcode.swiftcounter"
+        }
+      },
+      "oauth_client": [
+        {
+          "client_id": "522465775172-ucv5kevv40i07fb3m8ls110l987nmkrs.apps.googleusercontent.com",
+          "client_type": 3
+        }
+      ],
+      "api_key": [
+        {
+          "current_key": "AIzaSyBw4UqP5Pk3H51_LDt9A54P2DMcIoYwaLo"
+        }
+      ],
+      "services": {
+        "appinvite_service": {
+          "other_platform_oauth_client": [
+            {
+              "client_id": "522465775172-ucv5kevv40i07fb3m8ls110l987nmkrs.apps.googleusercontent.com",
+              "client_type": 3
+            }
+          ]
+        }
+      }
+    }
+  ],
+  "configuration_version": "1"
+}
