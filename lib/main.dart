@@ -1,3 +1,5 @@
+import 'package:cloud_firestore/cloud_firestore.dart';
+import 'package:firebase_auth/firebase_auth.dart';
 import 'package:firebase_core/firebase_core.dart';
 import 'package:flutter/material.dart';
 
@@ -8,7 +10,9 @@ Future<void> main() async {
 }
 
 class SwiftCounterApp extends StatelessWidget {
-  const SwiftCounterApp({super.key});
+  const SwiftCounterApp({super.key, this.home});
+
+  final Widget? home;
 
   @override
   Widget build(BuildContext context) {
@@ -21,7 +25,301 @@ class SwiftCounterApp extends StatelessWidget {
         scaffoldBackgroundColor: const Color(0xFFF7F7F5),
         useMaterial3: true,
       ),
-      home: const PilotHome(),
+      home: home ?? const AuthGate(),
+    );
+  }
+}
+
+class AuthGate extends StatelessWidget {
+  const AuthGate({super.key});
+
+  @override
+  Widget build(BuildContext context) {
+    return StreamBuilder<User?>(
+      stream: FirebaseAuth.instance.authStateChanges(),
+      builder: (context, snapshot) {
+        if (snapshot.connectionState == ConnectionState.waiting) {
+          return const Scaffold(
+            body: Center(child: CircularProgressIndicator()),
+          );
+        }
+        final user = snapshot.data;
+        return user == null ? const AccountScreen() : BusinessGate(user: user);
+      },
+    );
+  }
+}
+
+class BusinessGate extends StatelessWidget {
+  const BusinessGate({super.key, required this.user});
+
+  final User user;
+
+  @override
+  Widget build(BuildContext context) {
+    final business = FirebaseFirestore.instance
+        .collection('businesses')
+        .doc(user.uid);
+    return StreamBuilder<DocumentSnapshot<Map<String, dynamic>>>(
+      stream: business.snapshots(),
+      builder: (context, snapshot) {
+        if (!snapshot.hasData) {
+          return const Scaffold(
+            body: Center(child: CircularProgressIndicator()),
+          );
+        }
+        final data = snapshot.data!.data();
+        if (data == null) {
+          return BusinessSetup(user: user);
+        }
+        return PilotHome(
+          user: user,
+          businessId: business.id,
+          businessName: data['name'] as String? ?? 'My business',
+        );
+      },
+    );
+  }
+}
+
+class AccountScreen extends StatefulWidget {
+  const AccountScreen({super.key});
+
+  @override
+  State<AccountScreen> createState() => _AccountScreenState();
+}
+
+class _AccountScreenState extends State<AccountScreen> {
+  final _emailController = TextEditingController();
+  final _passwordController = TextEditingController();
+  final _businessController = TextEditingController();
+  bool _registering = false;
+  bool _submitting = false;
+  String? _error;
+
+  @override
+  void dispose() {
+    _emailController.dispose();
+    _passwordController.dispose();
+    _businessController.dispose();
+    super.dispose();
+  }
+
+  Future<void> _submit() async {
+    final email = _emailController.text.trim();
+    final password = _passwordController.text;
+    final businessName = _businessController.text.trim();
+    if (email.isEmpty ||
+        password.isEmpty ||
+        (_registering && businessName.isEmpty)) {
+      setState(() => _error = 'Enter your email, password, and business name.');
+      return;
+    }
+
+    setState(() {
+      _submitting = true;
+      _error = null;
+    });
+    try {
+      if (_registering) {
+        final credential = await FirebaseAuth.instance
+            .createUserWithEmailAndPassword(email: email, password: password);
+        await _createBusiness(credential.user!, businessName);
+      } else {
+        await FirebaseAuth.instance.signInWithEmailAndPassword(
+          email: email,
+          password: password,
+        );
+      }
+    } on FirebaseAuthException catch (error) {
+      setState(() => _error = error.message ?? 'Unable to continue.');
+    } on FirebaseException catch (error) {
+      setState(
+        () => _error = error.message ?? 'Unable to set up your business.',
+      );
+    } finally {
+      if (mounted) setState(() => _submitting = false);
+    }
+  }
+
+  Future<void> _createBusiness(User user, String name) {
+    return FirebaseFirestore.instance
+        .collection('businesses')
+        .doc(user.uid)
+        .set({
+          'name': name,
+          'ownerId': user.uid,
+          'ownerEmail': user.email,
+          'createdAt': FieldValue.serverTimestamp(),
+        });
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    return Scaffold(
+      body: SafeArea(
+        child: Center(
+          child: SingleChildScrollView(
+            padding: const EdgeInsets.all(24),
+            child: ConstrainedBox(
+              constraints: const BoxConstraints(maxWidth: 420),
+              child: Card(
+                child: Padding(
+                  padding: const EdgeInsets.all(24),
+                  child: Column(
+                    crossAxisAlignment: CrossAxisAlignment.stretch,
+                    children: [
+                      const Icon(Icons.point_of_sale_rounded, size: 42),
+                      const SizedBox(height: 12),
+                      Text(
+                        _registering
+                            ? 'Create your vendor account'
+                            : 'Welcome back',
+                        textAlign: TextAlign.center,
+                        style: Theme.of(context).textTheme.headlineSmall
+                            ?.copyWith(fontWeight: FontWeight.w800),
+                      ),
+                      const SizedBox(height: 24),
+                      if (_registering) ...[
+                        TextField(
+                          controller: _businessController,
+                          textCapitalization: TextCapitalization.words,
+                          decoration: const InputDecoration(
+                            labelText: 'Business name',
+                          ),
+                        ),
+                        const SizedBox(height: 12),
+                      ],
+                      TextField(
+                        controller: _emailController,
+                        keyboardType: TextInputType.emailAddress,
+                        decoration: const InputDecoration(
+                          labelText: 'Email address',
+                        ),
+                      ),
+                      const SizedBox(height: 12),
+                      TextField(
+                        controller: _passwordController,
+                        obscureText: true,
+                        decoration: const InputDecoration(
+                          labelText: 'Password',
+                        ),
+                      ),
+                      if (_error != null) ...[
+                        const SizedBox(height: 12),
+                        Text(
+                          _error!,
+                          style: TextStyle(
+                            color: Theme.of(context).colorScheme.error,
+                          ),
+                        ),
+                      ],
+                      const SizedBox(height: 20),
+                      FilledButton(
+                        onPressed: _submitting ? null : _submit,
+                        child: Text(
+                          _submitting
+                              ? 'Please wait…'
+                              : _registering
+                              ? 'Create account'
+                              : 'Sign in',
+                        ),
+                      ),
+                      TextButton(
+                        onPressed: _submitting
+                            ? null
+                            : () => setState(() {
+                                _registering = !_registering;
+                                _error = null;
+                              }),
+                        child: Text(
+                          _registering
+                              ? 'Already have an account? Sign in'
+                              : 'New vendor? Create an account',
+                        ),
+                      ),
+                    ],
+                  ),
+                ),
+              ),
+            ),
+          ),
+        ),
+      ),
+    );
+  }
+}
+
+class BusinessSetup extends StatefulWidget {
+  const BusinessSetup({super.key, required this.user});
+
+  final User user;
+
+  @override
+  State<BusinessSetup> createState() => _BusinessSetupState();
+}
+
+class _BusinessSetupState extends State<BusinessSetup> {
+  final _nameController = TextEditingController();
+  bool _saving = false;
+
+  @override
+  void dispose() {
+    _nameController.dispose();
+    super.dispose();
+  }
+
+  Future<void> _save() async {
+    final name = _nameController.text.trim();
+    if (name.isEmpty) return;
+    setState(() => _saving = true);
+    try {
+      await FirebaseFirestore.instance
+          .collection('businesses')
+          .doc(widget.user.uid)
+          .set({
+            'name': name,
+            'ownerId': widget.user.uid,
+            'ownerEmail': widget.user.email,
+            'createdAt': FieldValue.serverTimestamp(),
+          });
+    } finally {
+      if (mounted) setState(() => _saving = false);
+    }
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    return Scaffold(
+      body: Center(
+        child: Padding(
+          padding: const EdgeInsets.all(24),
+          child: ConstrainedBox(
+            constraints: const BoxConstraints(maxWidth: 420),
+            child: Column(
+              mainAxisSize: MainAxisSize.min,
+              children: [
+                Text(
+                  'Set up your business',
+                  style: Theme.of(context).textTheme.headlineSmall?.copyWith(
+                    fontWeight: FontWeight.w800,
+                  ),
+                ),
+                const SizedBox(height: 16),
+                TextField(
+                  controller: _nameController,
+                  decoration: const InputDecoration(labelText: 'Business name'),
+                ),
+                const SizedBox(height: 16),
+                FilledButton(
+                  onPressed: _saving ? null : _save,
+                  child: Text(_saving ? 'Saving…' : 'Continue'),
+                ),
+              ],
+            ),
+          ),
+        ),
+      ),
     );
   }
 }
@@ -42,6 +340,33 @@ class CatalogItem {
   final int price;
   final IconData icon;
   final bool available;
+
+  factory CatalogItem.fromDocument(
+    DocumentSnapshot<Map<String, dynamic>> document,
+  ) {
+    final data = document.data() ?? {};
+    return CatalogItem(
+      id: document.id,
+      name: data['name'] as String? ?? 'Unnamed item',
+      category: data['category'] as String? ?? 'Uncategorized',
+      price: (data['price'] as num?)?.toInt() ?? 0,
+      icon: iconForCategory(data['category'] as String? ?? ''),
+      available: data['available'] as bool? ?? true,
+    );
+  }
+}
+
+IconData iconForCategory(String category) {
+  switch (category.toLowerCase()) {
+    case 'drinks':
+      return Icons.local_drink_outlined;
+    case 'services':
+      return Icons.support_agent_outlined;
+    case 'stationery':
+      return Icons.menu_book_outlined;
+    default:
+      return Icons.inventory_2_outlined;
+  }
 }
 
 class CartLine {
@@ -74,73 +399,22 @@ class SaleReceipt {
 }
 
 class PilotHome extends StatefulWidget {
-  const PilotHome({super.key});
+  const PilotHome({
+    super.key,
+    required this.user,
+    required this.businessId,
+    required this.businessName,
+  });
+
+  final User user;
+  final String businessId;
+  final String businessName;
 
   @override
   State<PilotHome> createState() => _PilotHomeState();
 }
 
 class _PilotHomeState extends State<PilotHome> {
-  static const catalog = <CatalogItem>[
-    CatalogItem(
-      id: 'coffee',
-      name: 'Coffee',
-      category: 'Drinks',
-      price: 350,
-      icon: Icons.coffee_outlined,
-    ),
-    CatalogItem(
-      id: 'notebook',
-      name: 'Notebook',
-      category: 'Stationery',
-      price: 600,
-      icon: Icons.menu_book_outlined,
-    ),
-    CatalogItem(
-      id: 'canvas',
-      name: 'Canvas Tote',
-      category: 'Goods',
-      price: 1200,
-      icon: Icons.shopping_bag_outlined,
-    ),
-    CatalogItem(
-      id: 'consult',
-      name: 'Consultation',
-      category: 'Services',
-      price: 2500,
-      icon: Icons.support_agent_outlined,
-    ),
-    CatalogItem(
-      id: 'water',
-      name: 'Water Bottle',
-      category: 'Drinks',
-      price: 100,
-      icon: Icons.water_drop_outlined,
-    ),
-    CatalogItem(
-      id: 'gift',
-      name: 'Gift Wrap',
-      category: 'Services',
-      price: 200,
-      icon: Icons.card_giftcard_outlined,
-    ),
-    CatalogItem(
-      id: 'mug',
-      name: 'Ceramic Mug',
-      category: 'Goods',
-      price: 900,
-      icon: Icons.local_cafe_outlined,
-    ),
-    CatalogItem(
-      id: 'soldout',
-      name: 'Limited Item',
-      category: 'Goods',
-      price: 750,
-      icon: Icons.inventory_2_outlined,
-      available: false,
-    ),
-  ];
-
   final Map<String, CartLine> _cart = {};
   final List<SaleReceipt> _receipts = [];
   final TextEditingController _searchController = TextEditingController();
@@ -161,7 +435,7 @@ class _PilotHomeState extends State<PilotHome> {
   int get _total => _subtotal + _tax;
   int get _itemCount =>
       _cart.values.fold(0, (total, line) => total + line.quantity);
-  List<String> get _categories => [
+  List<String> _categoriesFor(List<CatalogItem> catalog) => [
     'All',
     ...{for (final item in catalog) item.category},
   ];
@@ -300,79 +574,110 @@ class _PilotHomeState extends State<PilotHome> {
 
   @override
   Widget build(BuildContext context) {
-    final pages = [_sellPage(), _salesPage(), _catalogPage(), _settingsPage()];
-    return Scaffold(
-      appBar: AppBar(
-        titleSpacing: 20,
-        title: const Column(
-          crossAxisAlignment: CrossAxisAlignment.start,
-          children: [
-            Text('SwiftCounter', style: TextStyle(fontWeight: FontWeight.w800)),
-            Text(
-              'Pilot Store',
-              style: TextStyle(fontSize: 12, fontWeight: FontWeight.normal),
+    return StreamBuilder<QuerySnapshot<Map<String, dynamic>>>(
+      stream: FirebaseFirestore.instance
+          .collection('businesses')
+          .doc(widget.businessId)
+          .collection('items')
+          .orderBy('name')
+          .snapshots(),
+      builder: (context, snapshot) {
+        final catalog =
+            snapshot.data?.docs.map(CatalogItem.fromDocument).toList() ??
+            const <CatalogItem>[];
+        final pages = [
+          _sellPage(catalog),
+          _salesPage(),
+          VendorCatalogTab(businessId: widget.businessId, items: catalog),
+          _settingsPage(),
+        ];
+        return Scaffold(
+          appBar: AppBar(
+            titleSpacing: 20,
+            title: Column(
+              crossAxisAlignment: CrossAxisAlignment.start,
+              children: [
+                const Text(
+                  'SwiftCounter',
+                  style: TextStyle(fontWeight: FontWeight.w800),
+                ),
+                Text(
+                  widget.businessName,
+                  style: const TextStyle(
+                    fontSize: 12,
+                    fontWeight: FontWeight.normal,
+                  ),
+                ),
+              ],
             ),
-          ],
-        ),
-        actions: [
-          Semantics(
-            label: 'Connection status',
-            child: TextButton.icon(
-              onPressed: () => setState(() => _online = !_online),
-              icon: Icon(
-                _online ? Icons.cloud_done_outlined : Icons.cloud_off_outlined,
-                color: _online
-                    ? const Color(0xFF15803D)
-                    : const Color(0xFFB45309),
-              ),
-              label: Text(
-                _online ? 'Online' : 'Offline',
-                style: TextStyle(
-                  color: _online
-                      ? const Color(0xFF15803D)
-                      : const Color(0xFFB45309),
+            actions: [
+              Semantics(
+                label: 'Connection status',
+                child: TextButton.icon(
+                  onPressed: () => setState(() => _online = !_online),
+                  icon: Icon(
+                    _online
+                        ? Icons.cloud_done_outlined
+                        : Icons.cloud_off_outlined,
+                    color: _online
+                        ? const Color(0xFF15803D)
+                        : const Color(0xFFB45309),
+                  ),
+                  label: Text(
+                    _online ? 'Online' : 'Offline',
+                    style: TextStyle(
+                      color: _online
+                          ? const Color(0xFF15803D)
+                          : const Color(0xFFB45309),
+                    ),
+                  ),
                 ),
               ),
-            ),
+              IconButton(
+                tooltip: 'Sign out',
+                onPressed: () => FirebaseAuth.instance.signOut(),
+                icon: const Icon(Icons.logout),
+              ),
+              const SizedBox(width: 8),
+            ],
           ),
-          const SizedBox(width: 8),
-        ],
-      ),
-      body: SafeArea(child: pages[_tab]),
-      bottomNavigationBar: NavigationBar(
-        selectedIndex: _tab,
-        onDestinationSelected: (value) => setState(() => _tab = value),
-        destinations: const [
-          NavigationDestination(
-            icon: Icon(Icons.point_of_sale_outlined),
-            selectedIcon: Icon(Icons.point_of_sale),
-            label: 'Sell',
+          body: SafeArea(child: pages[_tab]),
+          bottomNavigationBar: NavigationBar(
+            selectedIndex: _tab,
+            onDestinationSelected: (value) => setState(() => _tab = value),
+            destinations: const [
+              NavigationDestination(
+                icon: Icon(Icons.point_of_sale_outlined),
+                selectedIcon: Icon(Icons.point_of_sale),
+                label: 'Sell',
+              ),
+              NavigationDestination(
+                icon: Icon(Icons.receipt_long_outlined),
+                selectedIcon: Icon(Icons.receipt_long),
+                label: 'Sales',
+              ),
+              NavigationDestination(
+                icon: Icon(Icons.inventory_2_outlined),
+                selectedIcon: Icon(Icons.inventory_2),
+                label: 'Catalog',
+              ),
+              NavigationDestination(
+                icon: Icon(Icons.settings_outlined),
+                selectedIcon: Icon(Icons.settings),
+                label: 'Settings',
+              ),
+            ],
           ),
-          NavigationDestination(
-            icon: Icon(Icons.receipt_long_outlined),
-            selectedIcon: Icon(Icons.receipt_long),
-            label: 'Sales',
-          ),
-          NavigationDestination(
-            icon: Icon(Icons.inventory_2_outlined),
-            selectedIcon: Icon(Icons.inventory_2),
-            label: 'Catalog',
-          ),
-          NavigationDestination(
-            icon: Icon(Icons.settings_outlined),
-            selectedIcon: Icon(Icons.settings),
-            label: 'Settings',
-          ),
-        ],
-      ),
+        );
+      },
     );
   }
 
-  Widget _sellPage() {
+  Widget _sellPage(List<CatalogItem> catalog) {
     return LayoutBuilder(
       builder: (context, constraints) {
         final wide = constraints.maxWidth >= 850;
-        final catalogView = _catalogGrid();
+        final catalogView = _catalogGrid(catalog);
         final cartView = _cartPanel();
         return wide
             ? Row(
@@ -391,7 +696,7 @@ class _PilotHomeState extends State<PilotHome> {
     );
   }
 
-  Widget _catalogGrid() {
+  Widget _catalogGrid(List<CatalogItem> catalog) {
     final query = _searchController.text.trim().toLowerCase();
     final visible = catalog
         .where(
@@ -427,10 +732,10 @@ class _PilotHomeState extends State<PilotHome> {
             height: 38,
             child: ListView.separated(
               scrollDirection: Axis.horizontal,
-              itemCount: _categories.length,
+              itemCount: _categoriesFor(catalog).length,
               separatorBuilder: (_, _) => const SizedBox(width: 8),
               itemBuilder: (context, index) {
-                final category = _categories[index];
+                final category = _categoriesFor(catalog)[index];
                 return ChoiceChip(
                   label: Text(category),
                   selected: _category == category,
@@ -727,31 +1032,6 @@ class _PilotHomeState extends State<PilotHome> {
     ),
   );
 
-  Widget _catalogPage() => ListView(
-    padding: const EdgeInsets.all(20),
-    children: [
-      Text(
-        'Catalog',
-        style: Theme.of(
-          context,
-        ).textTheme.headlineSmall?.copyWith(fontWeight: FontWeight.w800),
-      ),
-      const SizedBox(height: 8),
-      const Text('Pilot catalog is stored locally.'),
-      const SizedBox(height: 16),
-      ...catalog.map(
-        (item) => Card(
-          child: ListTile(
-            leading: Icon(item.icon),
-            title: Text(item.name),
-            subtitle: Text(item.category),
-            trailing: Text(money(item.price)),
-          ),
-        ),
-      ),
-    ],
-  );
-
   Widget _settingsPage() => ListView(
     padding: const EdgeInsets.all(20),
     children: [
@@ -778,6 +1058,219 @@ class _PilotHomeState extends State<PilotHome> {
       ),
     ],
   );
+}
+
+class VendorCatalogTab extends StatelessWidget {
+  const VendorCatalogTab({
+    super.key,
+    required this.businessId,
+    required this.items,
+  });
+
+  final String businessId;
+  final List<CatalogItem> items;
+
+  CollectionReference<Map<String, dynamic>> get _categories => FirebaseFirestore
+      .instance
+      .collection('businesses')
+      .doc(businessId)
+      .collection('categories');
+
+  CollectionReference<Map<String, dynamic>> get _items => FirebaseFirestore
+      .instance
+      .collection('businesses')
+      .doc(businessId)
+      .collection('items');
+
+  Future<void> _addCategory(BuildContext context) async {
+    final controller = TextEditingController();
+    await showDialog<void>(
+      context: context,
+      builder: (dialogContext) => AlertDialog(
+        title: const Text('Add category'),
+        content: TextField(
+          controller: controller,
+          autofocus: true,
+          textCapitalization: TextCapitalization.words,
+          decoration: const InputDecoration(labelText: 'Category name'),
+        ),
+        actions: [
+          TextButton(
+            onPressed: () => Navigator.pop(dialogContext),
+            child: const Text('Cancel'),
+          ),
+          FilledButton(
+            onPressed: () async {
+              final name = controller.text.trim();
+              if (name.isEmpty) return;
+              await _categories.add({
+                'name': name,
+                'createdAt': FieldValue.serverTimestamp(),
+              });
+              if (dialogContext.mounted) Navigator.pop(dialogContext);
+            },
+            child: const Text('Add'),
+          ),
+        ],
+      ),
+    );
+    controller.dispose();
+  }
+
+  Future<void> _addItem(BuildContext context, List<String> categories) async {
+    final nameController = TextEditingController();
+    final priceController = TextEditingController();
+    String? selectedCategory = categories.isNotEmpty ? categories.first : null;
+    await showDialog<void>(
+      context: context,
+      builder: (dialogContext) => StatefulBuilder(
+        builder: (context, setDialogState) => AlertDialog(
+          title: const Text('Add item'),
+          content: Column(
+            mainAxisSize: MainAxisSize.min,
+            children: [
+              TextField(
+                controller: nameController,
+                autofocus: true,
+                textCapitalization: TextCapitalization.words,
+                decoration: const InputDecoration(labelText: 'Item name'),
+              ),
+              const SizedBox(height: 12),
+              TextField(
+                controller: priceController,
+                keyboardType: const TextInputType.numberWithOptions(
+                  decimal: true,
+                ),
+                decoration: const InputDecoration(labelText: 'Price in rupees'),
+              ),
+              const SizedBox(height: 12),
+              DropdownButtonFormField<String>(
+                value: selectedCategory,
+                decoration: const InputDecoration(labelText: 'Category'),
+                items: categories
+                    .map(
+                      (category) => DropdownMenuItem(
+                        value: category,
+                        child: Text(category),
+                      ),
+                    )
+                    .toList(),
+                onChanged: (value) =>
+                    setDialogState(() => selectedCategory = value),
+              ),
+            ],
+          ),
+          actions: [
+            TextButton(
+              onPressed: () => Navigator.pop(dialogContext),
+              child: const Text('Cancel'),
+            ),
+            FilledButton(
+              onPressed: selectedCategory == null
+                  ? null
+                  : () async {
+                      final name = nameController.text.trim();
+                      final price = double.tryParse(
+                        priceController.text.trim(),
+                      );
+                      if (name.isEmpty || price == null || price < 0) return;
+                      await _items.add({
+                        'name': name,
+                        'category': selectedCategory,
+                        'price': (price * 100).round(),
+                        'available': true,
+                        'createdAt': FieldValue.serverTimestamp(),
+                      });
+                      if (dialogContext.mounted) Navigator.pop(dialogContext);
+                    },
+              child: const Text('Add item'),
+            ),
+          ],
+        ),
+      ),
+    );
+    nameController.dispose();
+    priceController.dispose();
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    return StreamBuilder<QuerySnapshot<Map<String, dynamic>>>(
+      stream: _categories.orderBy('name').snapshots(),
+      builder: (context, snapshot) {
+        final categories =
+            snapshot.data?.docs
+                .map((document) => document.data()['name'] as String? ?? '')
+                .where((name) => name.isNotEmpty)
+                .toList() ??
+            const <String>[];
+        return ListView(
+          padding: const EdgeInsets.all(20),
+          children: [
+            Row(
+              children: [
+                Expanded(
+                  child: Text(
+                    'Catalog',
+                    style: Theme.of(context).textTheme.headlineSmall?.copyWith(
+                      fontWeight: FontWeight.w800,
+                    ),
+                  ),
+                ),
+                IconButton(
+                  tooltip: 'Add category',
+                  onPressed: () => _addCategory(context),
+                  icon: const Icon(Icons.create_new_folder_outlined),
+                ),
+                FilledButton.icon(
+                  onPressed: categories.isEmpty
+                      ? null
+                      : () => _addItem(context, categories),
+                  icon: const Icon(Icons.add),
+                  label: const Text('Add item'),
+                ),
+              ],
+            ),
+            const SizedBox(height: 8),
+            Text(
+              categories.isEmpty
+                  ? 'Create a category before adding your first item.'
+                  : '${categories.length} categories · ${items.length} items',
+            ),
+            const SizedBox(height: 16),
+            if (categories.isNotEmpty)
+              Wrap(
+                spacing: 8,
+                runSpacing: 8,
+                children: categories
+                    .map((name) => Chip(label: Text(name)))
+                    .toList(),
+              ),
+            const SizedBox(height: 16),
+            if (items.isEmpty)
+              const Padding(
+                padding: EdgeInsets.only(top: 40),
+                child: Center(child: Text('Your items will appear here.')),
+              )
+            else
+              ...items.map(
+                (item) => Card(
+                  child: ListTile(
+                    leading: Icon(item.icon),
+                    title: Text(item.name),
+                    subtitle: Text(item.category),
+                    trailing: Text(
+                      money(item.price),
+                      style: const TextStyle(fontWeight: FontWeight.w700),
+                    ),
+                  ),
+                ),
+              ),
+          ],
+        );
+      },
+    );
+  }
 }
 
 String money(int paisa) => 'Rs ${(paisa / 100).toStringAsFixed(2)}';
