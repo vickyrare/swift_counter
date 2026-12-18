@@ -662,6 +662,19 @@ class SaleReceipt {
   final int total;
   final String paymentMethod;
   final String syncState;
+
+  SaleReceipt copyWith({
+    List<CartLine>? lines,
+    int? total,
+    String? syncState,
+  }) => SaleReceipt(
+    number: number,
+    createdAt: createdAt,
+    lines: lines ?? this.lines,
+    total: total ?? this.total,
+    paymentMethod: paymentMethod,
+    syncState: syncState ?? this.syncState,
+  );
 }
 
 class PilotHome extends StatefulWidget {
@@ -691,6 +704,7 @@ class _PilotHomeState extends State<PilotHome> {
   int _receiptSequence = 1;
   ReceiptPrinterConfig? _printerConfig;
   bool _printing = false;
+  String? _editingReceiptNumber;
 
   @override
   void initState() {
@@ -728,6 +742,7 @@ class _PilotHomeState extends State<PilotHome> {
   int get _total => _subtotal + _tax;
   int get _itemCount =>
       _cart.values.fold(0, (total, line) => total + line.quantity);
+  bool get _editingSale => _editingReceiptNumber != null;
   List<String> _categoriesFor(List<CatalogItem> catalog) => [
     'All',
     ...{for (final item in catalog) item.category},
@@ -757,6 +772,57 @@ class _PilotHomeState extends State<PilotHome> {
 
   void _removeLine(CartLine line) {
     setState(() => _cart.remove(line.item.id));
+  }
+
+  void _beginSaleEdit(SaleReceipt receipt) {
+    if (_cart.isNotEmpty) {
+      ScaffoldMessenger.of(context).showSnackBar(
+        const SnackBar(
+          content: Text(
+            'Finish or cancel the current sale before editing another one.',
+          ),
+        ),
+      );
+      return;
+    }
+    setState(() {
+      _cart
+        ..clear()
+        ..addEntries(receipt.lines.map((line) => MapEntry(line.item.id, line)));
+      _editingReceiptNumber = receipt.number;
+      _tab = 1;
+    });
+  }
+
+  void _cancelSaleEdit() {
+    setState(() {
+      _cart.clear();
+      _editingReceiptNumber = null;
+      _tab = 2;
+    });
+  }
+
+  void _saveSaleEdit() {
+    final receiptNumber = _editingReceiptNumber;
+    if (receiptNumber == null || _cart.isEmpty) return;
+    final receiptIndex = _receipts.indexWhere(
+      (receipt) => receipt.number == receiptNumber,
+    );
+    if (receiptIndex < 0) return;
+    final revisedReceipt = _receipts[receiptIndex].copyWith(
+      lines: _cart.values.toList(growable: false),
+      total: _total,
+      syncState: _online == true ? 'Synced' : 'Pending sync',
+    );
+    setState(() {
+      _receipts[receiptIndex] = revisedReceipt;
+      _cart.clear();
+      _editingReceiptNumber = null;
+      _tab = 2;
+    });
+    ScaffoldMessenger.of(
+      context,
+    ).showSnackBar(SnackBar(content: Text('Saved changes to $receiptNumber.')));
   }
 
   void _completeSale(String method) {
@@ -1020,6 +1086,15 @@ class _PilotHomeState extends State<PilotHome> {
               onPressed: _printing ? null : () => _printReceipt(receipt),
               icon: const Icon(Icons.print_outlined),
               label: Text(_printing ? 'Printing…' : 'Print receipt'),
+            ),
+            const SizedBox(height: 8),
+            OutlinedButton.icon(
+              onPressed: () {
+                Navigator.pop(context);
+                _beginSaleEdit(receipt);
+              },
+              icon: const Icon(Icons.edit_outlined),
+              label: const Text('Modify sale'),
             ),
             const SizedBox(height: 8),
             OutlinedButton.icon(
@@ -1327,95 +1402,119 @@ class _PilotHomeState extends State<PilotHome> {
     ),
   );
 
-  Widget _cartPanel({VoidCallback? rebuildSheet, VoidCallback? closeCart}) =>
-      Container(
-        color: Colors.white,
-        padding: const EdgeInsets.all(20),
-        child: Column(
-          crossAxisAlignment: CrossAxisAlignment.start,
+  Widget _cartPanel({
+    VoidCallback? rebuildSheet,
+    VoidCallback? closeCart,
+  }) => Container(
+    color: Colors.white,
+    padding: const EdgeInsets.all(20),
+    child: Column(
+      crossAxisAlignment: CrossAxisAlignment.start,
+      children: [
+        Row(
           children: [
-            Text(
-              'Current sale',
-              style: Theme.of(
-                context,
-              ).textTheme.titleLarge?.copyWith(fontWeight: FontWeight.w800),
-            ),
-            const SizedBox(height: 16),
             Expanded(
-              child: _cart.isEmpty
-                  ? const Center(child: Text('Add items to begin a sale.'))
-                  : ListView.separated(
-                      itemCount: _cart.length,
-                      separatorBuilder: (_, _) => const Divider(),
-                      itemBuilder: (context, index) {
-                        final line = _cart.values.elementAt(index);
-                        return Row(
-                          children: [
-                            Expanded(
-                              child: Column(
-                                crossAxisAlignment: CrossAxisAlignment.start,
-                                children: [
-                                  Text(
-                                    line.item.name,
-                                    style: const TextStyle(
-                                      fontWeight: FontWeight.w700,
-                                    ),
-                                  ),
-                                  Text(
-                                    money(line.item.price),
-                                    style: const TextStyle(
-                                      color: Colors.black54,
-                                    ),
-                                  ),
-                                ],
-                              ),
-                            ),
-                            IconButton(
-                              onPressed: () {
-                                _changeQuantity(line, -1);
-                                rebuildSheet?.call();
-                              },
-                              icon: const Icon(Icons.remove_circle_outline),
-                            ),
-                            Text('${line.quantity}'),
-                            IconButton(
-                              onPressed: () {
-                                _changeQuantity(line, 1);
-                                rebuildSheet?.call();
-                              },
-                              icon: const Icon(Icons.add_circle_outline),
-                            ),
-                            IconButton(
-                              tooltip: 'Remove ${line.item.name}',
-                              onPressed: () {
-                                _removeLine(line);
-                                rebuildSheet?.call();
-                              },
-                              icon: const Icon(Icons.delete_outline),
-                            ),
-                          ],
-                        );
-                      },
-                    ),
-            ),
-            const Divider(),
-            _totalRow('Subtotal', _subtotal),
-            _totalRow('Tax', _tax),
-            _totalRow('Total', _total, prominent: true),
-            const SizedBox(height: 12),
-            SizedBox(
-              width: double.infinity,
-              child: FilledButton.icon(
-                onPressed: _cart.isEmpty
-                    ? null
-                    : () => _showPaymentSheet(closeCart: closeCart),
-                icon: const Icon(Icons.payments_outlined),
-                label: Text('Charge ${money(_total)}'),
+              child: Text(
+                'Current sale',
+                style: Theme.of(
+                  context,
+                ).textTheme.titleLarge?.copyWith(fontWeight: FontWeight.w800),
               ),
             ),
+            if (_editingSale)
+              TextButton(
+                onPressed: _cancelSaleEdit,
+                child: const Text('Cancel edits'),
+              ),
           ],
         ),
-      );
+        if (_editingSale)
+          Text(
+            'Editing $_editingReceiptNumber. Add items from Sell, then save.',
+            style: const TextStyle(color: Color(0xFF1D4ED8)),
+          ),
+        const SizedBox(height: 16),
+        Expanded(
+          child: _cart.isEmpty
+              ? const Center(child: Text('Add items to begin a sale.'))
+              : ListView.separated(
+                  itemCount: _cart.length,
+                  separatorBuilder: (_, _) => const Divider(),
+                  itemBuilder: (context, index) {
+                    final line = _cart.values.elementAt(index);
+                    return Row(
+                      children: [
+                        Expanded(
+                          child: Column(
+                            crossAxisAlignment: CrossAxisAlignment.start,
+                            children: [
+                              Text(
+                                line.item.name,
+                                style: const TextStyle(
+                                  fontWeight: FontWeight.w700,
+                                ),
+                              ),
+                              Text(
+                                money(line.item.price),
+                                style: const TextStyle(color: Colors.black54),
+                              ),
+                            ],
+                          ),
+                        ),
+                        IconButton(
+                          onPressed: () {
+                            _changeQuantity(line, -1);
+                            rebuildSheet?.call();
+                          },
+                          icon: const Icon(Icons.remove_circle_outline),
+                        ),
+                        Text('${line.quantity}'),
+                        IconButton(
+                          onPressed: () {
+                            _changeQuantity(line, 1);
+                            rebuildSheet?.call();
+                          },
+                          icon: const Icon(Icons.add_circle_outline),
+                        ),
+                        IconButton(
+                          tooltip: 'Remove ${line.item.name}',
+                          onPressed: () {
+                            _removeLine(line);
+                            rebuildSheet?.call();
+                          },
+                          icon: const Icon(Icons.delete_outline),
+                        ),
+                      ],
+                    );
+                  },
+                ),
+        ),
+        const Divider(),
+        _totalRow('Subtotal', _subtotal),
+        _totalRow('Tax', _tax),
+        _totalRow('Total', _total, prominent: true),
+        const SizedBox(height: 12),
+        SizedBox(
+          width: double.infinity,
+          child: FilledButton.icon(
+            onPressed: _cart.isEmpty
+                ? null
+                : _editingSale
+                ? _saveSaleEdit
+                : () => _showPaymentSheet(closeCart: closeCart),
+            icon: Icon(
+              _editingSale ? Icons.save_outlined : Icons.payments_outlined,
+            ),
+            label: Text(
+              _editingSale
+                  ? 'Save changes ${money(_total)}'
+                  : 'Charge ${money(_total)}',
+            ),
+          ),
+        ),
+      ],
+    ),
+  );
 
   Widget _totalRow(String label, int amount, {bool prominent = false}) =>
       Padding(
@@ -1519,9 +1618,19 @@ class _PilotHomeState extends State<PilotHome> {
                       subtitle: Text(
                         '${receipt.paymentMethod} · ${receipt.syncState}',
                       ),
-                      trailing: Text(
-                        money(receipt.total),
-                        style: const TextStyle(fontWeight: FontWeight.w700),
+                      trailing: Row(
+                        mainAxisSize: MainAxisSize.min,
+                        children: [
+                          Text(
+                            money(receipt.total),
+                            style: const TextStyle(fontWeight: FontWeight.w700),
+                          ),
+                          IconButton(
+                            tooltip: 'Modify ${receipt.number}',
+                            onPressed: () => _beginSaleEdit(receipt),
+                            icon: const Icon(Icons.edit_outlined),
+                          ),
+                        ],
                       ),
                     );
                   },
