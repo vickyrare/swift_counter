@@ -230,6 +230,20 @@ class _AccountScreenState extends State<AccountScreen> {
         });
   }
 
+  void _switchAccountMode() {
+    FocusScope.of(context).unfocus();
+    final enteringRegistration = !_registering;
+    setState(() {
+      _registering = enteringRegistration;
+      _error = null;
+      if (enteringRegistration) {
+        _businessController.clear();
+        _emailController.clear();
+        _passwordController.clear();
+      }
+    });
+  }
+
   @override
   Widget build(BuildContext context) {
     return Scaffold(
@@ -302,12 +316,7 @@ class _AccountScreenState extends State<AccountScreen> {
                         ),
                       ),
                       TextButton(
-                        onPressed: _submitting
-                            ? null
-                            : () => setState(() {
-                                _registering = !_registering;
-                                _error = null;
-                              }),
+                        onPressed: _submitting ? null : _switchAccountMode,
                         child: Text(
                           _registering
                               ? 'Already have an account? Sign in'
