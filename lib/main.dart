@@ -66,6 +66,9 @@ class BusinessGate extends StatelessWidget {
     return StreamBuilder<DocumentSnapshot<Map<String, dynamic>>>(
       stream: business.snapshots(),
       builder: (context, snapshot) {
+        if (snapshot.hasError) {
+          return BusinessLoadError(error: snapshot.error!);
+        }
         if (!snapshot.hasData) {
           return const Scaffold(
             body: Center(child: CircularProgressIndicator()),
@@ -81,6 +84,69 @@ class BusinessGate extends StatelessWidget {
           businessName: data['name'] as String? ?? 'My business',
         );
       },
+    );
+  }
+}
+
+class BusinessLoadError extends StatelessWidget {
+  const BusinessLoadError({super.key, required this.error});
+
+  final Object error;
+
+  @override
+  Widget build(BuildContext context) {
+    final message = error is FirebaseException
+        ? (error as FirebaseException).message ?? 'Unknown Firebase error.'
+        : error.toString();
+    return Scaffold(
+      body: Center(
+        child: Padding(
+          padding: const EdgeInsets.all(24),
+          child: ConstrainedBox(
+            constraints: const BoxConstraints(maxWidth: 440),
+            child: Card(
+              child: Padding(
+                padding: const EdgeInsets.all(24),
+                child: Column(
+                  mainAxisSize: MainAxisSize.min,
+                  children: [
+                    Icon(
+                      Icons.cloud_off_outlined,
+                      size: 44,
+                      color: Theme.of(context).colorScheme.error,
+                    ),
+                    const SizedBox(height: 12),
+                    Text(
+                      'Business setup needs attention',
+                      textAlign: TextAlign.center,
+                      style: Theme.of(context).textTheme.titleLarge?.copyWith(
+                        fontWeight: FontWeight.w800,
+                      ),
+                    ),
+                    const SizedBox(height: 12),
+                    const Text(
+                      'SwiftCounter could not load or create your business. Confirm that Cloud Firestore is created and the SwiftCounter Firestore rules are deployed, then reopen the app.',
+                      textAlign: TextAlign.center,
+                    ),
+                    const SizedBox(height: 12),
+                    Text(
+                      message,
+                      textAlign: TextAlign.center,
+                      style: const TextStyle(color: Colors.black54),
+                    ),
+                    const SizedBox(height: 20),
+                    OutlinedButton.icon(
+                      onPressed: () => FirebaseAuth.instance.signOut(),
+                      icon: const Icon(Icons.logout),
+                      label: const Text('Sign out'),
+                    ),
+                  ],
+                ),
+              ),
+            ),
+          ),
+        ),
+      ),
     );
   }
 }
@@ -265,6 +331,7 @@ class BusinessSetup extends StatefulWidget {
 class _BusinessSetupState extends State<BusinessSetup> {
   final _nameController = TextEditingController();
   bool _saving = false;
+  String? _error;
 
   @override
   void dispose() {
@@ -286,6 +353,12 @@ class _BusinessSetupState extends State<BusinessSetup> {
             'ownerEmail': widget.user.email,
             'createdAt': FieldValue.serverTimestamp(),
           });
+    } on FirebaseException catch (error) {
+      if (mounted) {
+        setState(
+          () => _error = error.message ?? 'Unable to save your business.',
+        );
+      }
     } finally {
       if (mounted) setState(() => _saving = false);
     }
@@ -313,6 +386,15 @@ class _BusinessSetupState extends State<BusinessSetup> {
                   controller: _nameController,
                   decoration: const InputDecoration(labelText: 'Business name'),
                 ),
+                if (_error != null) ...[
+                  const SizedBox(height: 12),
+                  Text(
+                    _error!,
+                    style: TextStyle(
+                      color: Theme.of(context).colorScheme.error,
+                    ),
+                  ),
+                ],
                 const SizedBox(height: 16),
                 FilledButton(
                   onPressed: _saving ? null : _save,
