@@ -16,7 +16,7 @@ Completed sales are stored at `businesses/{ownerUid}/sales/{saleId}`. Each sale 
 
 ## Cloud Storage
 
-Create the project’s default Cloud Storage bucket in Firebase Console before vendors attach item images. Each item can have one JPEG image. The app recompresses a selected image to a maximum of 1600 pixels and JPEG quality 76 before upload; the rules reject files of 5 MB or more.
+Create the project’s default Cloud Storage bucket in Firebase Console before vendors attach item images. Each item can have one JPEG image. The app recompresses the main image to a maximum of 960 pixels at JPEG quality 72 and creates a 360-pixel thumbnail for fast Sell-screen loading; the rules reject files of 5 MB or more.
 
 ## Deploy rules
 

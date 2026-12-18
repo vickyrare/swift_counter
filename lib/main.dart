@@ -434,6 +434,7 @@ class CatalogItem {
     required this.icon,
     this.available = true,
     this.imageUrl,
+    this.thumbnailUrl,
   });
 
   final String id;
@@ -443,6 +444,7 @@ class CatalogItem {
   final IconData icon;
   final bool available;
   final String? imageUrl;
+  final String? thumbnailUrl;
 
   factory CatalogItem.fromDocument(
     DocumentSnapshot<Map<String, dynamic>> document,
@@ -456,6 +458,7 @@ class CatalogItem {
       icon: iconForCategory(data['category'] as String? ?? ''),
       available: data['available'] as bool? ?? true,
       imageUrl: data['imageUrl'] as String?,
+      thumbnailUrl: data['thumbnailUrl'] as String?,
     );
   }
 }
@@ -1538,11 +1541,12 @@ class _PilotHomeState extends State<PilotHome> {
                 maxCrossAxisExtent: 190,
                 mainAxisSpacing: 12,
                 crossAxisSpacing: 12,
-                childAspectRatio: 1.1,
+                childAspectRatio: .82,
               ),
               itemCount: visible.length,
               itemBuilder: (context, index) {
                 final item = visible[index];
+                final quantity = _cart[item.id]?.quantity ?? 0;
                 return Card(
                   child: InkWell(
                     borderRadius: BorderRadius.circular(12),
@@ -1564,6 +1568,41 @@ class _PilotHomeState extends State<PilotHome> {
                                 fontWeight: FontWeight.w700,
                               ),
                             ),
+                            if (item.available) ...[
+                              const SizedBox(height: 6),
+                              Row(
+                                children: [
+                                  IconButton.filledTonal(
+                                    visualDensity: VisualDensity.compact,
+                                    tooltip: 'Remove one ${item.name}',
+                                    onPressed: quantity == 0
+                                        ? null
+                                        : () => _changeQuantity(
+                                            _cart[item.id]!,
+                                            -1,
+                                          ),
+                                    icon: const Icon(Icons.remove),
+                                  ),
+                                  Expanded(
+                                    child: Text(
+                                      quantity == 0
+                                          ? 'Add item'
+                                          : '$quantity in cart',
+                                      textAlign: TextAlign.center,
+                                      style: const TextStyle(
+                                        fontWeight: FontWeight.w700,
+                                      ),
+                                    ),
+                                  ),
+                                  IconButton.filled(
+                                    visualDensity: VisualDensity.compact,
+                                    tooltip: 'Add one ${item.name}',
+                                    onPressed: () => _add(item),
+                                    icon: const Icon(Icons.add),
+                                  ),
+                                ],
+                              ),
+                            ],
                             const Spacer(),
                             Text(
                               item.available
@@ -1591,7 +1630,7 @@ class _PilotHomeState extends State<PilotHome> {
   }
 
   Widget _sellItemImage(CatalogItem item) {
-    final imageUrl = item.imageUrl;
+    final imageUrl = item.thumbnailUrl ?? item.imageUrl;
     if (imageUrl == null || imageUrl.isEmpty) {
       return Container(
         height: 72,
@@ -1611,6 +1650,8 @@ class _PilotHomeState extends State<PilotHome> {
         height: 72,
         width: double.infinity,
         fit: BoxFit.cover,
+        cacheWidth: 360,
+        filterQuality: FilterQuality.low,
         errorBuilder: (_, _, _) => Container(
           height: 72,
           color: const Color(0xFFE0E7FF),
@@ -1922,6 +1963,20 @@ class _PilotHomeState extends State<PilotHome> {
   );
 }
 
+class CatalogCategory {
+  const CatalogCategory({required this.id, required this.name});
+
+  final String id;
+  final String name;
+
+  factory CatalogCategory.fromDocument(
+    DocumentSnapshot<Map<String, dynamic>> document,
+  ) => CatalogCategory(
+    id: document.id,
+    name: document.data()?['name'] as String? ?? '',
+  );
+}
+
 class VendorCatalogTab extends StatelessWidget {
   const VendorCatalogTab({
     super.key,
@@ -1937,6 +1992,17 @@ class VendorCatalogTab extends StatelessWidget {
       .collection('businesses')
       .doc(businessId)
       .collection('categories');
+
+  Future<bool> _categoryNameExists(String name, {String? exceptId}) async {
+    final normalizedName = name.trim().toLowerCase();
+    final categories = await _categories.get();
+    return categories.docs.any(
+      (document) =>
+          document.id != exceptId &&
+          (document.data()['name'] as String? ?? '').trim().toLowerCase() ==
+              normalizedName,
+    );
+  }
 
   Future<void> _addCategory(BuildContext context) async {
     final controller = TextEditingController();
@@ -1959,8 +2025,21 @@ class VendorCatalogTab extends StatelessWidget {
             onPressed: () async {
               final name = controller.text.trim();
               if (name.isEmpty) return;
+              if (await _categoryNameExists(name)) {
+                if (dialogContext.mounted) {
+                  ScaffoldMessenger.of(dialogContext).showSnackBar(
+                    const SnackBar(
+                      content: Text(
+                        'A category with that name already exists.',
+                      ),
+                    ),
+                  );
+                }
+                return;
+              }
               await _categories.add({
                 'name': name,
+                'nameKey': name.toLowerCase(),
                 'createdAt': FieldValue.serverTimestamp(),
               });
               if (dialogContext.mounted) Navigator.pop(dialogContext);
@@ -1971,6 +2050,119 @@ class VendorCatalogTab extends StatelessWidget {
       ),
     );
     controller.dispose();
+  }
+
+  Future<void> _editCategory(
+    BuildContext context,
+    CatalogCategory category,
+  ) async {
+    final controller = TextEditingController(text: category.name);
+    await showDialog<void>(
+      context: context,
+      builder: (dialogContext) => AlertDialog(
+        title: const Text('Edit category'),
+        content: TextField(
+          controller: controller,
+          autofocus: true,
+          textCapitalization: TextCapitalization.words,
+          decoration: const InputDecoration(labelText: 'Category name'),
+        ),
+        actions: [
+          TextButton(
+            onPressed: () => Navigator.pop(dialogContext),
+            child: const Text('Cancel'),
+          ),
+          FilledButton(
+            onPressed: () async {
+              final name = controller.text.trim();
+              if (name.isEmpty) return;
+              if (name == category.name) {
+                Navigator.pop(dialogContext);
+                return;
+              }
+              if (await _categoryNameExists(name, exceptId: category.id)) {
+                if (dialogContext.mounted) {
+                  ScaffoldMessenger.of(dialogContext).showSnackBar(
+                    const SnackBar(
+                      content: Text(
+                        'A category with that name already exists.',
+                      ),
+                    ),
+                  );
+                }
+                return;
+              }
+              final matchingItems = await FirebaseFirestore.instance
+                  .collection('businesses')
+                  .doc(businessId)
+                  .collection('items')
+                  .where('category', isEqualTo: category.name)
+                  .get();
+              final batch = FirebaseFirestore.instance.batch();
+              batch.update(_categories.doc(category.id), {
+                'name': name,
+                'nameKey': name.toLowerCase(),
+                'updatedAt': FieldValue.serverTimestamp(),
+              });
+              for (final item in matchingItems.docs) {
+                batch.update(item.reference, {
+                  'category': name,
+                  'updatedAt': FieldValue.serverTimestamp(),
+                });
+              }
+              await batch.commit();
+              if (dialogContext.mounted) Navigator.pop(dialogContext);
+            },
+            child: const Text('Save'),
+          ),
+        ],
+      ),
+    );
+    controller.dispose();
+  }
+
+  Future<void> _deleteCategory(
+    BuildContext context,
+    CatalogCategory category,
+  ) async {
+    final matchingItems = await FirebaseFirestore.instance
+        .collection('businesses')
+        .doc(businessId)
+        .collection('items')
+        .where('category', isEqualTo: category.name)
+        .limit(1)
+        .get();
+    if (!context.mounted) return;
+    if (matchingItems.docs.isNotEmpty) {
+      if (context.mounted) {
+        ScaffoldMessenger.of(context).showSnackBar(
+          SnackBar(
+            content: Text(
+              'Move or delete items in ${category.name} before deleting this category.',
+            ),
+          ),
+        );
+      }
+      return;
+    }
+    final confirmed = await showDialog<bool>(
+      context: context,
+      builder: (dialogContext) => AlertDialog(
+        title: Text('Delete ${category.name}?'),
+        content: const Text('This category has no items and can be deleted.'),
+        actions: [
+          TextButton(
+            onPressed: () => Navigator.pop(dialogContext, false),
+            child: const Text('Cancel'),
+          ),
+          FilledButton(
+            onPressed: () => Navigator.pop(dialogContext, true),
+            child: const Text('Delete'),
+          ),
+        ],
+      ),
+    );
+    if (confirmed == true) await _categories.doc(category.id).delete();
   }
 
   Future<void> _openItemEditor(
@@ -1994,12 +2186,18 @@ class VendorCatalogTab extends StatelessWidget {
     return StreamBuilder<QuerySnapshot<Map<String, dynamic>>>(
       stream: _categories.orderBy('name').snapshots(),
       builder: (context, snapshot) {
-        final categories =
-            snapshot.data?.docs
-                .map((document) => document.data()['name'] as String? ?? '')
-                .where((name) => name.isNotEmpty)
-                .toList() ??
-            const <String>[];
+        final categoriesByName = <String, CatalogCategory>{};
+        for (final document
+            in snapshot.data?.docs ??
+                const <QueryDocumentSnapshot<Map<String, dynamic>>>[]) {
+          final category = CatalogCategory.fromDocument(document);
+          final key = category.name.trim().toLowerCase();
+          if (key.isNotEmpty) categoriesByName.putIfAbsent(key, () => category);
+        }
+        final categoryDocuments = categoriesByName.values.toList();
+        final categories = categoryDocuments
+            .map((category) => category.name)
+            .toList(growable: false);
         return ListView(
           padding: const EdgeInsets.all(20),
           children: [
@@ -2038,8 +2236,15 @@ class VendorCatalogTab extends StatelessWidget {
               Wrap(
                 spacing: 8,
                 runSpacing: 8,
-                children: categories
-                    .map((name) => Chip(label: Text(name)))
+                children: categoryDocuments
+                    .map(
+                      (category) => InputChip(
+                        label: Text(category.name),
+                        tooltip: 'Edit ${category.name}',
+                        onPressed: () => _editCategory(context, category),
+                        onDeleted: () => _deleteCategory(context, category),
+                      ),
+                    )
                     .toList(),
               ),
             const SizedBox(height: 16),
@@ -2186,6 +2391,9 @@ class _ItemEditorScreenState extends State<ItemEditorScreen> {
       final storageReference = FirebaseStorage.instance.ref(
         'businesses/${widget.businessId}/items/${itemReference.id}.jpg',
       );
+      final thumbnailReference = FirebaseStorage.instance.ref(
+        'businesses/${widget.businessId}/items/${itemReference.id}_thumb.jpg',
+      );
       final data = <String, dynamic>{
         'name': name,
         'category': _category,
@@ -2198,23 +2406,43 @@ class _ItemEditorScreenState extends State<ItemEditorScreen> {
       if (_selectedImage != null) {
         final compressed = await FlutterImageCompress.compressWithFile(
           _selectedImage!.path,
-          minWidth: 1600,
-          minHeight: 1600,
-          quality: 76,
+          minWidth: 960,
+          minHeight: 960,
+          quality: 72,
           format: CompressFormat.jpeg,
         );
-        if (compressed == null) {
+        final thumbnail = await FlutterImageCompress.compressWithFile(
+          _selectedImage!.path,
+          minWidth: 360,
+          minHeight: 360,
+          quality: 64,
+          format: CompressFormat.jpeg,
+        );
+        if (compressed == null || thumbnail == null) {
           throw StateError('Could not compress the selected image.');
         }
         await storageReference.putData(
           compressed,
           SettableMetadata(contentType: 'image/jpeg'),
         );
+        await thumbnailReference.putData(
+          thumbnail,
+          SettableMetadata(contentType: 'image/jpeg'),
+        );
         data['imageUrl'] = await storageReference.getDownloadURL();
+        data['thumbnailUrl'] = await thumbnailReference.getDownloadURL();
       } else if (_removeImage) {
         data['imageUrl'] = FieldValue.delete();
+        data['thumbnailUrl'] = FieldValue.delete();
         try {
           await storageReference.delete();
+        } on FirebaseException catch (error) {
+          if (error.code != 'object-not-found') {
+            rethrow;
+          }
+        }
+        try {
+          await thumbnailReference.delete();
         } on FirebaseException catch (error) {
           if (error.code != 'object-not-found') {
             rethrow;
@@ -2264,6 +2492,15 @@ class _ItemEditorScreenState extends State<ItemEditorScreen> {
       try {
         await FirebaseStorage.instance
             .ref('businesses/${widget.businessId}/items/${item.id}.jpg')
+            .delete();
+      } on FirebaseException catch (error) {
+        if (error.code != 'object-not-found') {
+          rethrow;
+        }
+      }
+      try {
+        await FirebaseStorage.instance
+            .ref('businesses/${widget.businessId}/items/${item.id}_thumb.jpg')
             .delete();
       } on FirebaseException catch (error) {
         if (error.code != 'object-not-found') {
