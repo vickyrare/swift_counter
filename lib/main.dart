@@ -1,9 +1,13 @@
 import 'dart:async';
+import 'dart:typed_data';
 
 import 'package:cloud_firestore/cloud_firestore.dart';
 import 'package:firebase_auth/firebase_auth.dart';
 import 'package:firebase_core/firebase_core.dart';
+import 'package:firebase_storage/firebase_storage.dart';
 import 'package:flutter/material.dart';
+import 'package:flutter_image_compress/flutter_image_compress.dart';
+import 'package:image_picker/image_picker.dart';
 import 'package:internet_connection_checker_plus/internet_connection_checker_plus.dart';
 
 Future<void> main() async {
@@ -417,6 +421,7 @@ class CatalogItem {
     required this.price,
     required this.icon,
     this.available = true,
+    this.imageUrl,
   });
 
   final String id;
@@ -425,6 +430,7 @@ class CatalogItem {
   final int price;
   final IconData icon;
   final bool available;
+  final String? imageUrl;
 
   factory CatalogItem.fromDocument(
     DocumentSnapshot<Map<String, dynamic>> document,
@@ -437,6 +443,7 @@ class CatalogItem {
       price: (data['price'] as num?)?.toInt() ?? 0,
       icon: iconForCategory(data['category'] as String? ?? ''),
       available: data['available'] as bool? ?? true,
+      imageUrl: data['imageUrl'] as String?,
     );
   }
 }
@@ -1196,12 +1203,6 @@ class VendorCatalogTab extends StatelessWidget {
       .doc(businessId)
       .collection('categories');
 
-  CollectionReference<Map<String, dynamic>> get _items => FirebaseFirestore
-      .instance
-      .collection('businesses')
-      .doc(businessId)
-      .collection('items');
-
   Future<void> _addCategory(BuildContext context) async {
     final controller = TextEditingController();
     await showDialog<void>(
@@ -1237,80 +1238,20 @@ class VendorCatalogTab extends StatelessWidget {
     controller.dispose();
   }
 
-  Future<void> _addItem(BuildContext context, List<String> categories) async {
-    final nameController = TextEditingController();
-    final priceController = TextEditingController();
-    String? selectedCategory = categories.isNotEmpty ? categories.first : null;
-    await showDialog<void>(
-      context: context,
-      builder: (dialogContext) => StatefulBuilder(
-        builder: (context, setDialogState) => AlertDialog(
-          title: const Text('Add item'),
-          content: Column(
-            mainAxisSize: MainAxisSize.min,
-            children: [
-              TextField(
-                controller: nameController,
-                autofocus: true,
-                textCapitalization: TextCapitalization.words,
-                decoration: const InputDecoration(labelText: 'Item name'),
-              ),
-              const SizedBox(height: 12),
-              TextField(
-                controller: priceController,
-                keyboardType: const TextInputType.numberWithOptions(
-                  decimal: true,
-                ),
-                decoration: const InputDecoration(labelText: 'Price in rupees'),
-              ),
-              const SizedBox(height: 12),
-              DropdownButtonFormField<String>(
-                value: selectedCategory,
-                decoration: const InputDecoration(labelText: 'Category'),
-                items: categories
-                    .map(
-                      (category) => DropdownMenuItem(
-                        value: category,
-                        child: Text(category),
-                      ),
-                    )
-                    .toList(),
-                onChanged: (value) =>
-                    setDialogState(() => selectedCategory = value),
-              ),
-            ],
-          ),
-          actions: [
-            TextButton(
-              onPressed: () => Navigator.pop(dialogContext),
-              child: const Text('Cancel'),
-            ),
-            FilledButton(
-              onPressed: selectedCategory == null
-                  ? null
-                  : () async {
-                      final name = nameController.text.trim();
-                      final price = double.tryParse(
-                        priceController.text.trim(),
-                      );
-                      if (name.isEmpty || price == null || price < 0) return;
-                      await _items.add({
-                        'name': name,
-                        'category': selectedCategory,
-                        'price': (price * 100).round(),
-                        'available': true,
-                        'createdAt': FieldValue.serverTimestamp(),
-                      });
-                      if (dialogContext.mounted) Navigator.pop(dialogContext);
-                    },
-              child: const Text('Add item'),
-            ),
-          ],
+  Future<void> _openItemEditor(
+    BuildContext context,
+    List<String> categories, {
+    CatalogItem? item,
+  }) {
+    return Navigator.of(context).push(
+      MaterialPageRoute<void>(
+        builder: (_) => ItemEditorScreen(
+          businessId: businessId,
+          categories: categories,
+          item: item,
         ),
       ),
     );
-    nameController.dispose();
-    priceController.dispose();
   }
 
   @override
@@ -1345,7 +1286,7 @@ class VendorCatalogTab extends StatelessWidget {
                 FilledButton.icon(
                   onPressed: categories.isEmpty
                       ? null
-                      : () => _addItem(context, categories),
+                      : () => _openItemEditor(context, categories),
                   icon: const Icon(Icons.add),
                   label: const Text('Add item'),
                 ),
@@ -1376,12 +1317,23 @@ class VendorCatalogTab extends StatelessWidget {
               ...items.map(
                 (item) => Card(
                   child: ListTile(
-                    leading: Icon(item.icon),
+                    leading: _ItemThumbnail(item: item),
                     title: Text(item.name),
                     subtitle: Text(item.category),
-                    trailing: Text(
-                      money(item.price),
-                      style: const TextStyle(fontWeight: FontWeight.w700),
+                    trailing: Row(
+                      mainAxisSize: MainAxisSize.min,
+                      children: [
+                        Text(
+                          money(item.price),
+                          style: const TextStyle(fontWeight: FontWeight.w700),
+                        ),
+                        IconButton(
+                          tooltip: 'Edit ${item.name}',
+                          onPressed: () =>
+                              _openItemEditor(context, categories, item: item),
+                          icon: const Icon(Icons.edit_outlined),
+                        ),
+                      ],
                     ),
                   ),
                 ),
@@ -1389,6 +1341,326 @@ class VendorCatalogTab extends StatelessWidget {
           ],
         );
       },
+    );
+  }
+}
+
+class _ItemThumbnail extends StatelessWidget {
+  const _ItemThumbnail({required this.item});
+
+  final CatalogItem item;
+
+  @override
+  Widget build(BuildContext context) {
+    if (item.imageUrl == null || item.imageUrl!.isEmpty) {
+      return CircleAvatar(child: Icon(item.icon));
+    }
+    return ClipRRect(
+      borderRadius: BorderRadius.circular(8),
+      child: Image.network(
+        item.imageUrl!,
+        width: 44,
+        height: 44,
+        fit: BoxFit.cover,
+        errorBuilder: (_, _, _) => CircleAvatar(child: Icon(item.icon)),
+      ),
+    );
+  }
+}
+
+class ItemEditorScreen extends StatefulWidget {
+  const ItemEditorScreen({
+    super.key,
+    required this.businessId,
+    required this.categories,
+    this.item,
+  });
+
+  final String businessId;
+  final List<String> categories;
+  final CatalogItem? item;
+
+  @override
+  State<ItemEditorScreen> createState() => _ItemEditorScreenState();
+}
+
+class _ItemEditorScreenState extends State<ItemEditorScreen> {
+  late final TextEditingController _nameController;
+  late final TextEditingController _priceController;
+  late String _category;
+  XFile? _selectedImage;
+  Uint8List? _selectedImageBytes;
+  bool _removeImage = false;
+  bool _saving = false;
+  String? _error;
+
+  bool get _isEditing => widget.item != null;
+
+  CollectionReference<Map<String, dynamic>> get _items => FirebaseFirestore
+      .instance
+      .collection('businesses')
+      .doc(widget.businessId)
+      .collection('items');
+
+  @override
+  void initState() {
+    super.initState();
+    _nameController = TextEditingController(text: widget.item?.name ?? '');
+    _priceController = TextEditingController(
+      text: widget.item == null
+          ? ''
+          : (widget.item!.price / 100).toStringAsFixed(2),
+    );
+    _category = widget.item?.category ?? widget.categories.first;
+  }
+
+  @override
+  void dispose() {
+    _nameController.dispose();
+    _priceController.dispose();
+    super.dispose();
+  }
+
+  Future<void> _selectImage() async {
+    final image = await ImagePicker().pickImage(source: ImageSource.gallery);
+    if (image == null) return;
+    final bytes = await image.readAsBytes();
+    if (!mounted) return;
+    setState(() {
+      _selectedImage = image;
+      _selectedImageBytes = bytes;
+      _removeImage = false;
+    });
+  }
+
+  Future<void> _save() async {
+    final name = _nameController.text.trim();
+    final price = double.tryParse(_priceController.text.trim());
+    if (name.isEmpty || price == null || price < 0) {
+      setState(() => _error = 'Enter an item name and a valid price.');
+      return;
+    }
+    setState(() {
+      _saving = true;
+      _error = null;
+    });
+    try {
+      final itemReference = _isEditing
+          ? _items.doc(widget.item!.id)
+          : _items.doc();
+      final storageReference = FirebaseStorage.instance.ref(
+        'businesses/${widget.businessId}/items/${itemReference.id}.jpg',
+      );
+      final data = <String, dynamic>{
+        'name': name,
+        'category': _category,
+        'price': (price * 100).round(),
+        'available': true,
+        'updatedAt': FieldValue.serverTimestamp(),
+        if (!_isEditing) 'createdAt': FieldValue.serverTimestamp(),
+      };
+
+      if (_selectedImage != null) {
+        final compressed = await FlutterImageCompress.compressWithFile(
+          _selectedImage!.path,
+          minWidth: 1600,
+          minHeight: 1600,
+          quality: 76,
+          format: CompressFormat.jpeg,
+        );
+        if (compressed == null) {
+          throw StateError('Could not compress the selected image.');
+        }
+        await storageReference.putData(
+          compressed,
+          SettableMetadata(contentType: 'image/jpeg'),
+        );
+        data['imageUrl'] = await storageReference.getDownloadURL();
+      } else if (_removeImage) {
+        data['imageUrl'] = FieldValue.delete();
+        try {
+          await storageReference.delete();
+        } on FirebaseException catch (error) {
+          if (error.code != 'object-not-found') {
+            rethrow;
+          }
+        }
+      }
+
+      await itemReference.set(data, SetOptions(merge: true));
+      if (mounted) {
+        Navigator.pop(context);
+      }
+    } on FirebaseException catch (error) {
+      if (mounted) {
+        setState(() => _error = error.message ?? 'Unable to save item.');
+      }
+    } on StateError catch (error) {
+      if (mounted) setState(() => _error = error.message.toString());
+    } finally {
+      if (mounted) setState(() => _saving = false);
+    }
+  }
+
+  Future<void> _delete() async {
+    final item = widget.item;
+    if (item == null) return;
+    final confirmed = await showDialog<bool>(
+      context: context,
+      builder: (context) => AlertDialog(
+        title: Text('Delete ${item.name}?'),
+        content: const Text('This removes the item from the vendor catalog.'),
+        actions: [
+          TextButton(
+            onPressed: () => Navigator.pop(context, false),
+            child: const Text('Cancel'),
+          ),
+          FilledButton(
+            onPressed: () => Navigator.pop(context, true),
+            child: const Text('Delete'),
+          ),
+        ],
+      ),
+    );
+    if (confirmed != true) return;
+    setState(() => _saving = true);
+    try {
+      await _items.doc(item.id).delete();
+      try {
+        await FirebaseStorage.instance
+            .ref('businesses/${widget.businessId}/items/${item.id}.jpg')
+            .delete();
+      } on FirebaseException catch (error) {
+        if (error.code != 'object-not-found') {
+          rethrow;
+        }
+      }
+      if (mounted) {
+        Navigator.pop(context);
+      }
+    } on FirebaseException catch (error) {
+      if (mounted) {
+        setState(() => _error = error.message ?? 'Unable to delete item.');
+      }
+    } finally {
+      if (mounted) setState(() => _saving = false);
+    }
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    final existingImageUrl = widget.item?.imageUrl;
+    final hasImage =
+        _selectedImageBytes != null ||
+        (!_removeImage &&
+            existingImageUrl != null &&
+            existingImageUrl.isNotEmpty);
+    return Scaffold(
+      appBar: AppBar(
+        title: Text(_isEditing ? 'Edit item' : 'Add item'),
+        actions: [
+          if (_isEditing)
+            IconButton(
+              tooltip: 'Delete item',
+              onPressed: _saving ? null : _delete,
+              icon: const Icon(Icons.delete_outline),
+            ),
+        ],
+      ),
+      body: SafeArea(
+        child: ListView(
+          padding: const EdgeInsets.all(20),
+          children: [
+            Center(
+              child: InkWell(
+                onTap: _saving ? null : _selectImage,
+                borderRadius: BorderRadius.circular(16),
+                child: Container(
+                  width: 160,
+                  height: 120,
+                  decoration: BoxDecoration(
+                    color: const Color(0xFFEFF6FF),
+                    borderRadius: BorderRadius.circular(16),
+                  ),
+                  clipBehavior: Clip.antiAlias,
+                  child: _selectedImageBytes != null
+                      ? Image.memory(_selectedImageBytes!, fit: BoxFit.cover)
+                      : hasImage
+                      ? Image.network(existingImageUrl!, fit: BoxFit.cover)
+                      : const Column(
+                          mainAxisAlignment: MainAxisAlignment.center,
+                          children: [
+                            Icon(Icons.add_photo_alternate_outlined),
+                            SizedBox(height: 6),
+                            Text('Add image'),
+                          ],
+                        ),
+                ),
+              ),
+            ),
+            if (_isEditing && hasImage) ...[
+              TextButton(
+                onPressed: _saving
+                    ? null
+                    : () => setState(() {
+                        _selectedImage = null;
+                        _selectedImageBytes = null;
+                        _removeImage = true;
+                      }),
+                child: const Text('Remove image'),
+              ),
+            ],
+            const SizedBox(height: 20),
+            TextField(
+              controller: _nameController,
+              textCapitalization: TextCapitalization.words,
+              decoration: const InputDecoration(labelText: 'Item name'),
+            ),
+            const SizedBox(height: 14),
+            TextField(
+              controller: _priceController,
+              keyboardType: const TextInputType.numberWithOptions(
+                decimal: true,
+              ),
+              decoration: const InputDecoration(labelText: 'Price in rupees'),
+            ),
+            const SizedBox(height: 14),
+            DropdownButtonFormField<String>(
+              value: _category,
+              decoration: const InputDecoration(labelText: 'Category'),
+              items: widget.categories
+                  .map(
+                    (category) => DropdownMenuItem(
+                      value: category,
+                      child: Text(category),
+                    ),
+                  )
+                  .toList(),
+              onChanged: _saving
+                  ? null
+                  : (value) => setState(() => _category = value!),
+            ),
+            if (_error != null) ...[
+              const SizedBox(height: 14),
+              Text(
+                _error!,
+                style: TextStyle(color: Theme.of(context).colorScheme.error),
+              ),
+            ],
+            const SizedBox(height: 24),
+            FilledButton(
+              onPressed: _saving ? null : _save,
+              child: Text(
+                _saving
+                    ? 'Saving…'
+                    : _isEditing
+                    ? 'Save changes'
+                    : 'Add item',
+              ),
+            ),
+          ],
+        ),
+      ),
     );
   }
 }

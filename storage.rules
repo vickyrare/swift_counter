@@ -1,0 +1,14 @@
+rules_version = '2';
+
+service firebase.storage {
+  match /b/{bucket}/o {
+    match /businesses/{businessId}/items/{itemId} {
+      allow read: if request.auth != null && request.auth.uid == businessId;
+      allow create, update: if request.auth != null
+          && request.auth.uid == businessId
+          && request.resource.size < 5 * 1024 * 1024
+          && request.resource.contentType == 'image/jpeg';
+      allow delete: if request.auth != null && request.auth.uid == businessId;
+    }
+  }
+}

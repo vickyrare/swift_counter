@@ -1,6 +1,6 @@
 # Firebase setup
 
-SwiftCounter’s pilot requires Firebase Authentication and Cloud Firestore.
+SwiftCounter’s pilot requires Firebase Authentication, Cloud Firestore, and Cloud Storage.
 
 ## Authentication
 
@@ -8,11 +8,21 @@ In Firebase Console, open **Authentication**, choose **Sign-in method**, and ena
 
 ## Firestore
 
-Create a Cloud Firestore database for project `swiftcounter-8330a`. Deploy [firestore.rules](firestore.rules) after Firebase CLI access is configured.
+Create a Cloud Firestore database for project `swiftcounter-8330a`.
+
+The pilot stores each vendor’s business document at `businesses/{ownerUid}`. Categories and items are stored beneath that business document. The rules grant access only to the signed-in owner whose Firebase UID matches the business ID.
+
+## Cloud Storage
+
+Create the project’s default Cloud Storage bucket in Firebase Console before vendors attach item images. Each item can have one JPEG image. The app recompresses a selected image to a maximum of 1600 pixels and JPEG quality 76 before upload; the rules reject files of 5 MB or more.
+
+## Deploy rules
+
+After Firebase CLI access is configured:
 
 ```bash
 firebase use swiftcounter-8330a
-firebase deploy --only firestore:rules
+firebase deploy --only firestore:rules,storage
 ```
 
-The pilot stores each vendor’s business document at `businesses/{ownerUid}`. Categories and items are stored beneath that business document. The rules grant access only to the signed-in owner whose Firebase UID matches the business ID.
+[firestore.rules](firestore.rules) protects the catalog data and [storage.rules](storage.rules) protects images. Both policies allow access only to the signed-in vendor who owns the matching business ID.
