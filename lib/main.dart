@@ -1,7 +1,9 @@
 import 'dart:async';
 import 'dart:io';
+import 'dart:math';
 import 'dart:typed_data';
 
+import 'package:cached_network_image/cached_network_image.dart';
 import 'package:cloud_firestore/cloud_firestore.dart';
 import 'package:firebase_auth/firebase_auth.dart';
 import 'package:firebase_core/firebase_core.dart';
@@ -847,6 +849,7 @@ class _PilotHomeState extends State<PilotHome> {
   bool _printing = false;
   bool _savingSale = false;
   String? _editingReceiptNumber;
+  final Random _receiptRandom = Random.secure();
 
   @override
   void initState() {
@@ -920,6 +923,18 @@ class _PilotHomeState extends State<PilotHome> {
     'All',
     ...{for (final item in catalog) item.category},
   ];
+
+  String _newReceiptNumber() {
+    const alphabet = '23456789ABCDEFGHJKMNPQRSTUVWXYZ';
+    String code;
+    do {
+      code = List.generate(
+        6,
+        (_) => alphabet[_receiptRandom.nextInt(alphabet.length)],
+      ).join();
+    } while (_receipts.any((receipt) => receipt.number == 'SC-$code'));
+    return 'SC-$code';
+  }
 
   void _add(CatalogItem item) {
     if (!item.available) return;
@@ -1030,7 +1045,7 @@ class _PilotHomeState extends State<PilotHome> {
     final createdAt = DateTime.now();
     final receipt = SaleReceipt(
       id: reference.id,
-      number: 'SC-${createdAt.millisecondsSinceEpoch}',
+      number: _newReceiptNumber(),
       createdAt: createdAt,
       lines: _cart.values.toList(growable: false),
       total: _total,
@@ -1728,33 +1743,33 @@ class _PilotHomeState extends State<PilotHome> {
 
   Widget _sellItemImage(CatalogItem item) {
     final imageUrl = item.thumbnailUrl ?? item.imageUrl;
+    Widget fallback() => Container(
+      height: 72,
+      width: double.infinity,
+      decoration: BoxDecoration(
+        color: const Color(0xFFE0E7FF),
+        borderRadius: BorderRadius.circular(10),
+      ),
+      alignment: Alignment.center,
+      child: Icon(item.icon, color: const Color(0xFF3730A3)),
+    );
     if (imageUrl == null || imageUrl.isEmpty) {
-      return Container(
-        height: 72,
-        width: double.infinity,
-        decoration: BoxDecoration(
-          color: const Color(0xFFE0E7FF),
-          borderRadius: BorderRadius.circular(10),
-        ),
-        alignment: Alignment.center,
-        child: Icon(item.icon, color: const Color(0xFF3730A3)),
-      );
+      return fallback();
     }
     return ClipRRect(
       borderRadius: BorderRadius.circular(10),
-      child: Image.network(
-        imageUrl,
+      child: CachedNetworkImage(
+        imageUrl: imageUrl,
         height: 72,
         width: double.infinity,
         fit: BoxFit.cover,
-        cacheWidth: 360,
+        memCacheWidth: 360,
+        maxWidthDiskCache: 360,
         filterQuality: FilterQuality.low,
-        errorBuilder: (_, _, _) => Container(
-          height: 72,
-          color: const Color(0xFFE0E7FF),
-          alignment: Alignment.center,
-          child: Icon(item.icon, color: const Color(0xFF3730A3)),
-        ),
+        fadeInDuration: Duration.zero,
+        fadeOutDuration: Duration.zero,
+        placeholder: (_, _) => fallback(),
+        errorWidget: (_, _, _) => fallback(),
       ),
     );
   }
@@ -2389,17 +2404,23 @@ class _ItemThumbnail extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) {
-    if (item.imageUrl == null || item.imageUrl!.isEmpty) {
+    final imageUrl = item.thumbnailUrl ?? item.imageUrl;
+    if (imageUrl == null || imageUrl.isEmpty) {
       return CircleAvatar(child: Icon(item.icon));
     }
     return ClipRRect(
       borderRadius: BorderRadius.circular(8),
-      child: Image.network(
-        item.imageUrl!,
+      child: CachedNetworkImage(
+        imageUrl: imageUrl,
         width: 44,
         height: 44,
         fit: BoxFit.cover,
-        errorBuilder: (_, _, _) => CircleAvatar(child: Icon(item.icon)),
+        memCacheWidth: 132,
+        maxWidthDiskCache: 132,
+        fadeInDuration: Duration.zero,
+        fadeOutDuration: Duration.zero,
+        placeholder: (_, _) => CircleAvatar(child: Icon(item.icon)),
+        errorWidget: (_, _, _) => CircleAvatar(child: Icon(item.icon)),
       ),
     );
   }
@@ -2655,7 +2676,16 @@ class _ItemEditorScreenState extends State<ItemEditorScreen> {
                   child: _selectedImageBytes != null
                       ? Image.memory(_selectedImageBytes!, fit: BoxFit.cover)
                       : hasImage
-                      ? Image.network(existingImageUrl!, fit: BoxFit.cover)
+                      ? CachedNetworkImage(
+                          imageUrl: existingImageUrl!,
+                          fit: BoxFit.cover,
+                          memCacheWidth: 480,
+                          maxWidthDiskCache: 480,
+                          placeholder: (_, _) =>
+                              const Center(child: CircularProgressIndicator()),
+                          errorWidget: (_, _, _) =>
+                              const Icon(Icons.broken_image_outlined),
+                        )
                       : const Column(
                           mainAxisAlignment: MainAxisAlignment.center,
                           children: [
