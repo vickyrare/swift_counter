@@ -1,14 +1,17 @@
 import 'dart:async';
+import 'dart:io';
 import 'dart:typed_data';
 
 import 'package:cloud_firestore/cloud_firestore.dart';
 import 'package:firebase_auth/firebase_auth.dart';
 import 'package:firebase_core/firebase_core.dart';
 import 'package:firebase_storage/firebase_storage.dart';
+import 'package:esc_pos_utils_plus/esc_pos_utils_plus.dart';
 import 'package:flutter/material.dart';
 import 'package:flutter_image_compress/flutter_image_compress.dart';
 import 'package:image_picker/image_picker.dart';
 import 'package:internet_connection_checker_plus/internet_connection_checker_plus.dart';
+import 'package:shared_preferences/shared_preferences.dart';
 
 Future<void> main() async {
   WidgetsFlutterBinding.ensureInitialized();
@@ -461,6 +464,150 @@ IconData iconForCategory(String category) {
   }
 }
 
+enum ReceiptPaperWidth { mm58, mm80 }
+
+class ReceiptPrinterConfig {
+  const ReceiptPrinterConfig({
+    required this.host,
+    required this.port,
+    required this.paperWidth,
+  });
+
+  final String host;
+  final int port;
+  final ReceiptPaperWidth paperWidth;
+
+  bool get isConfigured => host.trim().isNotEmpty;
+
+  static String _key(String businessId, String name) =>
+      'printer.$businessId.$name';
+
+  static Future<ReceiptPrinterConfig> load(String businessId) async {
+    final preferences = await SharedPreferences.getInstance();
+    return ReceiptPrinterConfig(
+      host: preferences.getString(_key(businessId, 'host')) ?? '',
+      port: preferences.getInt(_key(businessId, 'port')) ?? 9100,
+      paperWidth: preferences.getString(_key(businessId, 'paperWidth')) == '80'
+          ? ReceiptPaperWidth.mm80
+          : ReceiptPaperWidth.mm58,
+    );
+  }
+
+  Future<void> save(String businessId) async {
+    final preferences = await SharedPreferences.getInstance();
+    await preferences.setString(_key(businessId, 'host'), host.trim());
+    await preferences.setInt(_key(businessId, 'port'), port);
+    await preferences.setString(
+      _key(businessId, 'paperWidth'),
+      paperWidth == ReceiptPaperWidth.mm80 ? '80' : '58',
+    );
+  }
+}
+
+class NetworkReceiptPrinter {
+  const NetworkReceiptPrinter(this.config);
+
+  final ReceiptPrinterConfig config;
+
+  Future<void> printReceipt({
+    required SaleReceipt receipt,
+    required String businessName,
+  }) async {
+    if (!config.isConfigured) {
+      throw StateError('Set up a receipt printer first.');
+    }
+    final profile = await CapabilityProfile.load();
+    final generator = Generator(
+      config.paperWidth == ReceiptPaperWidth.mm80
+          ? PaperSize.mm80
+          : PaperSize.mm58,
+      profile,
+    );
+    final bytes = <int>[...generator.reset()];
+    bytes.addAll(
+      generator.text(
+        businessName,
+        styles: const PosStyles(
+          align: PosAlign.center,
+          bold: true,
+          height: PosTextSize.size2,
+          width: PosTextSize.size2,
+        ),
+      ),
+    );
+    bytes.addAll(
+      generator.text(
+        'Receipt ${receipt.number}',
+        styles: const PosStyles(align: PosAlign.center),
+      ),
+    );
+    bytes.addAll(
+      generator.text(
+        _receiptTimestamp(receipt.createdAt),
+        styles: const PosStyles(align: PosAlign.center),
+        linesAfter: 1,
+      ),
+    );
+    bytes.addAll(generator.hr());
+    for (final line in receipt.lines) {
+      bytes.addAll(
+        generator.row([
+          PosColumn(text: '${line.quantity} x ${line.item.name}', width: 8),
+          PosColumn(
+            text: money(line.total),
+            width: 4,
+            styles: const PosStyles(align: PosAlign.right),
+          ),
+        ]),
+      );
+    }
+    bytes.addAll(generator.hr());
+    bytes.addAll(
+      generator.row([
+        PosColumn(text: 'TOTAL', width: 6, styles: const PosStyles(bold: true)),
+        PosColumn(
+          text: money(receipt.total),
+          width: 6,
+          styles: const PosStyles(align: PosAlign.right, bold: true),
+        ),
+      ]),
+    );
+    bytes.addAll(
+      generator.text(
+        'Paid by ${receipt.paymentMethod}',
+        styles: const PosStyles(align: PosAlign.center),
+        linesAfter: 1,
+      ),
+    );
+    bytes.addAll(
+      generator.text(
+        'Thank you',
+        styles: const PosStyles(align: PosAlign.center, bold: true),
+      ),
+    );
+    bytes.addAll(generator.cut());
+
+    final socket = await Socket.connect(
+      config.host.trim(),
+      config.port,
+      timeout: const Duration(seconds: 6),
+    );
+    try {
+      socket.add(bytes);
+      await socket.flush();
+    } finally {
+      await socket.close();
+    }
+  }
+}
+
+String _receiptTimestamp(DateTime dateTime) {
+  final local = dateTime.toLocal();
+  String twoDigits(int value) => value.toString().padLeft(2, '0');
+  return '${local.year}-${twoDigits(local.month)}-${twoDigits(local.day)} '
+      '${twoDigits(local.hour)}:${twoDigits(local.minute)}';
+}
+
 class CartLine {
   const CartLine({required this.item, required this.quantity});
 
@@ -515,11 +662,19 @@ class _PilotHomeState extends State<PilotHome> {
   bool? _online;
   StreamSubscription<InternetStatus>? _connectionSubscription;
   int _receiptSequence = 1;
+  ReceiptPrinterConfig? _printerConfig;
+  bool _printing = false;
 
   @override
   void initState() {
     super.initState();
     _startConnectionMonitor();
+    _loadPrinterConfig();
+  }
+
+  Future<void> _loadPrinterConfig() async {
+    final config = await ReceiptPrinterConfig.load(widget.businessId);
+    if (mounted) setState(() => _printerConfig = config);
   }
 
   Future<void> _startConnectionMonitor() async {
@@ -621,6 +776,168 @@ class _PilotHomeState extends State<PilotHome> {
     );
   }
 
+  Future<void> _printReceipt(SaleReceipt receipt) async {
+    final config = _printerConfig;
+    if (config == null || !config.isConfigured) {
+      if (mounted) {
+        ScaffoldMessenger.of(context).showSnackBar(
+          const SnackBar(
+            content: Text('Set up a receipt printer in Settings.'),
+          ),
+        );
+      }
+      return;
+    }
+    setState(() => _printing = true);
+    try {
+      await NetworkReceiptPrinter(
+        config,
+      ).printReceipt(receipt: receipt, businessName: widget.businessName);
+      if (mounted) {
+        ScaffoldMessenger.of(context).showSnackBar(
+          const SnackBar(content: Text('Receipt sent to printer.')),
+        );
+      }
+    } on SocketException catch (_) {
+      if (mounted) {
+        ScaffoldMessenger.of(context).showSnackBar(
+          const SnackBar(
+            content: Text(
+              'Could not reach the printer. Check its IP and Wi-Fi.',
+            ),
+          ),
+        );
+      }
+    } on TimeoutException catch (_) {
+      if (mounted) {
+        ScaffoldMessenger.of(context).showSnackBar(
+          const SnackBar(content: Text('Printer connection timed out.')),
+        );
+      }
+    } catch (_) {
+      if (mounted) {
+        ScaffoldMessenger.of(context).showSnackBar(
+          const SnackBar(content: Text('Unable to print this receipt.')),
+        );
+      }
+    } finally {
+      if (mounted) setState(() => _printing = false);
+    }
+  }
+
+  Future<void> _configurePrinter() async {
+    final current =
+        _printerConfig ??
+        const ReceiptPrinterConfig(
+          host: '',
+          port: 9100,
+          paperWidth: ReceiptPaperWidth.mm58,
+        );
+    final hostController = TextEditingController(text: current.host);
+    final portController = TextEditingController(text: current.port.toString());
+    var paperWidth = current.paperWidth;
+    final saved = await showDialog<ReceiptPrinterConfig>(
+      context: context,
+      builder: (dialogContext) => StatefulBuilder(
+        builder: (context, setDialogState) => AlertDialog(
+          title: const Text('Receipt printer'),
+          content: SingleChildScrollView(
+            child: Column(
+              mainAxisSize: MainAxisSize.min,
+              children: [
+                const Text(
+                  'StaticPrint and most Wi-Fi thermal printers use TCP port 9100.',
+                ),
+                const SizedBox(height: 16),
+                TextField(
+                  controller: hostController,
+                  keyboardType: TextInputType.url,
+                  decoration: const InputDecoration(
+                    labelText: 'Printer IP address',
+                    hintText: '192.168.1.50',
+                  ),
+                ),
+                const SizedBox(height: 12),
+                TextField(
+                  controller: portController,
+                  keyboardType: TextInputType.number,
+                  decoration: const InputDecoration(labelText: 'TCP port'),
+                ),
+                const SizedBox(height: 12),
+                DropdownButtonFormField<ReceiptPaperWidth>(
+                  value: paperWidth,
+                  decoration: const InputDecoration(labelText: 'Paper width'),
+                  items: const [
+                    DropdownMenuItem(
+                      value: ReceiptPaperWidth.mm58,
+                      child: Text('58 mm'),
+                    ),
+                    DropdownMenuItem(
+                      value: ReceiptPaperWidth.mm80,
+                      child: Text('80 mm'),
+                    ),
+                  ],
+                  onChanged: (value) {
+                    if (value != null) setDialogState(() => paperWidth = value);
+                  },
+                ),
+              ],
+            ),
+          ),
+          actions: [
+            TextButton(
+              onPressed: () => Navigator.pop(dialogContext),
+              child: const Text('Cancel'),
+            ),
+            FilledButton(
+              onPressed: () {
+                final host = hostController.text.trim();
+                final port = int.tryParse(portController.text.trim());
+                if (host.isEmpty || port == null || port < 1 || port > 65535) {
+                  return;
+                }
+                Navigator.pop(
+                  dialogContext,
+                  ReceiptPrinterConfig(
+                    host: host,
+                    port: port,
+                    paperWidth: paperWidth,
+                  ),
+                );
+              },
+              child: const Text('Save'),
+            ),
+          ],
+        ),
+      ),
+    );
+    hostController.dispose();
+    portController.dispose();
+    if (saved == null) return;
+    await saved.save(widget.businessId);
+    if (mounted) setState(() => _printerConfig = saved);
+  }
+
+  Future<void> _printTestReceipt() async {
+    final testItem = CatalogItem(
+      id: 'test',
+      name: 'Printer test item',
+      category: 'Test',
+      price: 100,
+      icon: Icons.print_outlined,
+    );
+    await _printReceipt(
+      SaleReceipt(
+        number: 'TEST-${DateTime.now().millisecondsSinceEpoch}',
+        createdAt: DateTime.now(),
+        lines: [CartLine(item: testItem, quantity: 1)],
+        total: 100,
+        paymentMethod: 'Test',
+        syncState: 'Local',
+      ),
+    );
+  }
+
   void _showReceipt(SaleReceipt receipt) {
     showModalBottomSheet<void>(
       context: context,
@@ -672,6 +989,12 @@ class _PilotHomeState extends State<PilotHome> {
             const SizedBox(height: 8),
             Text('Paid by ${receipt.paymentMethod} · ${receipt.syncState}'),
             const SizedBox(height: 20),
+            FilledButton.icon(
+              onPressed: _printing ? null : () => _printReceipt(receipt),
+              icon: const Icon(Icons.print_outlined),
+              label: Text(_printing ? 'Printing…' : 'Print receipt'),
+            ),
+            const SizedBox(height: 8),
             OutlinedButton.icon(
               onPressed: () {},
               icon: const Icon(Icons.ios_share_outlined),
@@ -1178,11 +1501,24 @@ class _PilotHomeState extends State<PilotHome> {
           'Local receipt records are ready for the future sync service.',
         ),
       ),
-      const ListTile(
-        leading: Icon(Icons.receipt_outlined),
-        title: Text('Receipt delivery'),
-        subtitle: Text('Thermal printer integration will be added later.'),
+      ListTile(
+        leading: const Icon(Icons.print_outlined),
+        title: const Text('Receipt printer'),
+        subtitle: Text(
+          _printerConfig?.isConfigured == true
+              ? '${_printerConfig!.host}:${_printerConfig!.port} · '
+                    '${_printerConfig!.paperWidth == ReceiptPaperWidth.mm80 ? '80' : '58'} mm'
+              : 'Set up a Wi-Fi ESC/POS printer or StaticPrint.',
+        ),
+        trailing: const Icon(Icons.chevron_right),
+        onTap: _configurePrinter,
       ),
+      if (_printerConfig?.isConfigured == true)
+        FilledButton.icon(
+          onPressed: _printing ? null : _printTestReceipt,
+          icon: const Icon(Icons.print_outlined),
+          label: Text(_printing ? 'Printing…' : 'Print test receipt'),
+        ),
     ],
   );
 }
