@@ -1008,14 +1008,32 @@ class _PilotHomeState extends State<PilotHome> {
 
   String _newReceiptNumber() {
     const alphabet = '23456789ABCDEFGHJKMNPQRSTUVWXYZ';
+    final prefix = _receiptPrefix();
     String code;
     do {
       code = List.generate(
         6,
         (_) => alphabet[_receiptRandom.nextInt(alphabet.length)],
       ).join();
-    } while (_receipts.any((receipt) => receipt.number == 'SC-$code'));
-    return 'SC-$code';
+    } while (_receipts.any((receipt) => receipt.number == '$prefix-$code'));
+    return '$prefix-$code';
+  }
+
+  String _receiptPrefix() {
+    final words = widget.businessName
+        .toUpperCase()
+        .split(RegExp(r'[^A-Z0-9]+'))
+        .where((word) => word.isNotEmpty)
+        .toList();
+    if (words.length >= 2) {
+      return words.map((word) => word[0]).take(4).join();
+    }
+    final singleName = words.isEmpty ? '' : words.single;
+    return singleName.length >= 2
+        ? singleName.substring(0, 2)
+        : singleName.isEmpty
+        ? 'SC'
+        : singleName;
   }
 
   void _add(CatalogItem item) {
