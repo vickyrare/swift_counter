@@ -596,34 +596,16 @@ class NetworkReceiptPrinter {
     );
     bytes.addAll(generator.cut());
 
-    final socket = await _connect();
+    final socket = await Socket.connect(
+      config.host.trim(),
+      config.port,
+      timeout: const Duration(seconds: 6),
+    );
     try {
       socket.add(bytes);
       await socket.flush();
     } finally {
       await socket.close();
-    }
-  }
-
-  Future<Socket> _connect() async {
-    final host = config.host.trim();
-    try {
-      return await Socket.connect(
-        host,
-        config.port,
-        timeout: const Duration(seconds: 6),
-      );
-    } on SocketException {
-      if (host == '127.0.0.1' || host.toLowerCase() == 'localhost') {
-        rethrow;
-      }
-      // StaticPrint is frequently used on the same Android device as the POS.
-      // Some Android Wi-Fi stacks reject connections to their own Wi-Fi IP.
-      return Socket.connect(
-        InternetAddress.loopbackIPv4,
-        config.port,
-        timeout: const Duration(seconds: 2),
-      );
     }
   }
 }
@@ -1055,7 +1037,7 @@ class _PilotHomeState extends State<PilotHome> {
         ScaffoldMessenger.of(context).showSnackBar(
           const SnackBar(
             content: Text(
-              'Could not reach the printer. If StaticPrint is on this phone, use 127.0.0.1.',
+              'Could not reach the printer. Run StaticPrint on a separate device on the same Wi-Fi.',
             ),
           ),
         );
