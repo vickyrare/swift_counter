@@ -1231,19 +1231,17 @@ class _PilotHomeState extends State<PilotHome> {
                         child: Column(
                           crossAxisAlignment: CrossAxisAlignment.start,
                           children: [
-                            CircleAvatar(
-                              backgroundColor: const Color(0xFFE0E7FF),
-                              foregroundColor: const Color(0xFF3730A3),
-                              child: Icon(item.icon),
-                            ),
-                            const Spacer(),
+                            _sellItemImage(item),
+                            const SizedBox(height: 8),
                             Text(
                               item.name,
+                              maxLines: 1,
+                              overflow: TextOverflow.ellipsis,
                               style: const TextStyle(
                                 fontWeight: FontWeight.w700,
                               ),
                             ),
-                            const SizedBox(height: 3),
+                            const Spacer(),
                             Text(
                               item.available
                                   ? money(item.price)
@@ -1265,6 +1263,37 @@ class _PilotHomeState extends State<PilotHome> {
             ),
           ),
         ],
+      ),
+    );
+  }
+
+  Widget _sellItemImage(CatalogItem item) {
+    final imageUrl = item.imageUrl;
+    if (imageUrl == null || imageUrl.isEmpty) {
+      return Container(
+        height: 72,
+        width: double.infinity,
+        decoration: BoxDecoration(
+          color: const Color(0xFFE0E7FF),
+          borderRadius: BorderRadius.circular(10),
+        ),
+        alignment: Alignment.center,
+        child: Icon(item.icon, color: const Color(0xFF3730A3)),
+      );
+    }
+    return ClipRRect(
+      borderRadius: BorderRadius.circular(10),
+      child: Image.network(
+        imageUrl,
+        height: 72,
+        width: double.infinity,
+        fit: BoxFit.cover,
+        errorBuilder: (_, _, _) => Container(
+          height: 72,
+          color: const Color(0xFFE0E7FF),
+          alignment: Alignment.center,
+          child: Icon(item.icon, color: const Color(0xFF3730A3)),
+        ),
       ),
     );
   }
