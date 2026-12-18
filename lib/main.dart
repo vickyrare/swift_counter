@@ -925,9 +925,12 @@ class _PilotHomeState extends State<PilotHome> {
             : () => showModalBottomSheet<void>(
                 context: context,
                 isScrollControlled: true,
-                builder: (_) => StatefulBuilder(
+                builder: (cartSheetContext) => StatefulBuilder(
                   builder: (context, setSheetState) => SafeArea(
-                    child: _cartPanel(rebuildSheet: () => setSheetState(() {})),
+                    child: _cartPanel(
+                      rebuildSheet: () => setSheetState(() {}),
+                      closeCart: () => Navigator.pop(cartSheetContext),
+                    ),
                   ),
                 ),
               ),
@@ -945,90 +948,95 @@ class _PilotHomeState extends State<PilotHome> {
     ),
   );
 
-  Widget _cartPanel({VoidCallback? rebuildSheet}) => Container(
-    color: Colors.white,
-    padding: const EdgeInsets.all(20),
-    child: Column(
-      crossAxisAlignment: CrossAxisAlignment.start,
-      children: [
-        Text(
-          'Current sale',
-          style: Theme.of(
-            context,
-          ).textTheme.titleLarge?.copyWith(fontWeight: FontWeight.w800),
-        ),
-        const SizedBox(height: 16),
-        Expanded(
-          child: _cart.isEmpty
-              ? const Center(child: Text('Add items to begin a sale.'))
-              : ListView.separated(
-                  itemCount: _cart.length,
-                  separatorBuilder: (_, _) => const Divider(),
-                  itemBuilder: (context, index) {
-                    final line = _cart.values.elementAt(index);
-                    return Row(
-                      children: [
-                        Expanded(
-                          child: Column(
-                            crossAxisAlignment: CrossAxisAlignment.start,
-                            children: [
-                              Text(
-                                line.item.name,
-                                style: const TextStyle(
-                                  fontWeight: FontWeight.w700,
-                                ),
+  Widget _cartPanel({VoidCallback? rebuildSheet, VoidCallback? closeCart}) =>
+      Container(
+        color: Colors.white,
+        padding: const EdgeInsets.all(20),
+        child: Column(
+          crossAxisAlignment: CrossAxisAlignment.start,
+          children: [
+            Text(
+              'Current sale',
+              style: Theme.of(
+                context,
+              ).textTheme.titleLarge?.copyWith(fontWeight: FontWeight.w800),
+            ),
+            const SizedBox(height: 16),
+            Expanded(
+              child: _cart.isEmpty
+                  ? const Center(child: Text('Add items to begin a sale.'))
+                  : ListView.separated(
+                      itemCount: _cart.length,
+                      separatorBuilder: (_, _) => const Divider(),
+                      itemBuilder: (context, index) {
+                        final line = _cart.values.elementAt(index);
+                        return Row(
+                          children: [
+                            Expanded(
+                              child: Column(
+                                crossAxisAlignment: CrossAxisAlignment.start,
+                                children: [
+                                  Text(
+                                    line.item.name,
+                                    style: const TextStyle(
+                                      fontWeight: FontWeight.w700,
+                                    ),
+                                  ),
+                                  Text(
+                                    money(line.item.price),
+                                    style: const TextStyle(
+                                      color: Colors.black54,
+                                    ),
+                                  ),
+                                ],
                               ),
-                              Text(
-                                money(line.item.price),
-                                style: const TextStyle(color: Colors.black54),
-                              ),
-                            ],
-                          ),
-                        ),
-                        IconButton(
-                          onPressed: () {
-                            _changeQuantity(line, -1);
-                            rebuildSheet?.call();
-                          },
-                          icon: const Icon(Icons.remove_circle_outline),
-                        ),
-                        Text('${line.quantity}'),
-                        IconButton(
-                          onPressed: () {
-                            _changeQuantity(line, 1);
-                            rebuildSheet?.call();
-                          },
-                          icon: const Icon(Icons.add_circle_outline),
-                        ),
-                        IconButton(
-                          tooltip: 'Remove ${line.item.name}',
-                          onPressed: () {
-                            _removeLine(line);
-                            rebuildSheet?.call();
-                          },
-                          icon: const Icon(Icons.delete_outline),
-                        ),
-                      ],
-                    );
-                  },
-                ),
+                            ),
+                            IconButton(
+                              onPressed: () {
+                                _changeQuantity(line, -1);
+                                rebuildSheet?.call();
+                              },
+                              icon: const Icon(Icons.remove_circle_outline),
+                            ),
+                            Text('${line.quantity}'),
+                            IconButton(
+                              onPressed: () {
+                                _changeQuantity(line, 1);
+                                rebuildSheet?.call();
+                              },
+                              icon: const Icon(Icons.add_circle_outline),
+                            ),
+                            IconButton(
+                              tooltip: 'Remove ${line.item.name}',
+                              onPressed: () {
+                                _removeLine(line);
+                                rebuildSheet?.call();
+                              },
+                              icon: const Icon(Icons.delete_outline),
+                            ),
+                          ],
+                        );
+                      },
+                    ),
+            ),
+            const Divider(),
+            _totalRow('Subtotal', _subtotal),
+            _totalRow('Tax', _tax),
+            _totalRow('Total', _total, prominent: true),
+            const SizedBox(height: 12),
+            SizedBox(
+              width: double.infinity,
+              child: FilledButton.icon(
+                onPressed: _cart.isEmpty
+                    ? null
+                    : () => _showPaymentSheet(closeCart: closeCart),
+                icon: const Icon(Icons.payments_outlined),
+                label: Text('Charge ${money(_total)}'),
+              ),
+            ),
+          ],
         ),
-        const Divider(),
-        _totalRow('Subtotal', _subtotal),
-        _totalRow('Tax', _tax),
-        _totalRow('Total', _total, prominent: true),
-        const SizedBox(height: 12),
-        SizedBox(
-          width: double.infinity,
-          child: FilledButton.icon(
-            onPressed: _cart.isEmpty ? null : _showPaymentSheet,
-            icon: const Icon(Icons.payments_outlined),
-            label: Text('Charge ${money(_total)}'),
-          ),
-        ),
-      ],
-    ),
-  );
+      );
 
   Widget _totalRow(String label, int amount, {bool prominent = false}) =>
       Padding(
@@ -1055,7 +1063,7 @@ class _PilotHomeState extends State<PilotHome> {
         ),
       );
 
-  void _showPaymentSheet() {
+  void _showPaymentSheet({VoidCallback? closeCart}) {
     showModalBottomSheet<void>(
       context: context,
       showDragHandle: true,
@@ -1077,6 +1085,7 @@ class _PilotHomeState extends State<PilotHome> {
             FilledButton(
               onPressed: () {
                 Navigator.pop(context);
+                closeCart?.call();
                 _completeSale('Cash');
               },
               child: const Text('Cash'),
@@ -1085,6 +1094,7 @@ class _PilotHomeState extends State<PilotHome> {
             OutlinedButton(
               onPressed: () {
                 Navigator.pop(context);
+                closeCart?.call();
                 _completeSale('Card');
               },
               child: const Text('Card recorded externally'),
