@@ -2383,6 +2383,21 @@ class _PilotHomeState extends State<PilotHome> {
           icon: const Icon(Icons.print_outlined),
           label: Text(_printing ? 'Printing…' : 'Print test receipt'),
         ),
+      const SizedBox(height: 44),
+      const Divider(),
+      const SizedBox(height: 16),
+      const Center(
+        child: Column(
+          children: [
+            Text('SwiftCounter', style: TextStyle(fontWeight: FontWeight.w700)),
+            SizedBox(height: 4),
+            Text(
+              'A Cistem Code project',
+              style: TextStyle(color: Colors.black54, fontSize: 12),
+            ),
+          ],
+        ),
+      ),
     ],
   );
 }
