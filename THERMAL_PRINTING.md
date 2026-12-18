@@ -17,4 +17,6 @@ SwiftCounter sends ESC/POS receipts to a Wi-Fi printer over TCP. The initial int
 4. Make sure SwiftCounter and StaticPrint are on the same local network; mobile-data-only devices cannot reach each other.
 5. Enter that address in SwiftCounter's printer settings, then tap **Print test receipt**. StaticPrint should display the receipt preview.
 
+If both apps run on the **same Android device**, use `127.0.0.1` as the printer address instead of the Wi-Fi IP StaticPrint displays. SwiftCounter also tries this local address automatically if the Wi-Fi address fails.
+
 The printer configuration is stored locally on the POS device and separately for each vendor account. It is not uploaded to Firestore.
