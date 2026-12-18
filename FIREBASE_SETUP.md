@@ -12,6 +12,8 @@ Create a Cloud Firestore database for project `swiftcounter-8330a`.
 
 The pilot stores each vendor’s business document at `businesses/{ownerUid}`. Categories and items are stored beneath that business document. The rules grant access only to the signed-in owner whose Firebase UID matches the business ID.
 
+Completed sales are stored at `businesses/{ownerUid}/sales/{saleId}`. Each sale keeps a snapshot of its line items, totals, payment method, and the vendor who created it. Every creation or edit writes a separate immutable-style audit event at `businesses/{ownerUid}/sales/{saleId}/audit/{eventId}`, recording the action, actor, timestamp, total before/after, and line count. The mobile Firestore SDK keeps these writes in its local cache while offline and syncs them when connectivity returns.
+
 ## Cloud Storage
 
 Create the project’s default Cloud Storage bucket in Firebase Console before vendors attach item images. Each item can have one JPEG image. The app recompresses a selected image to a maximum of 1600 pixels and JPEG quality 76 before upload; the rules reject files of 5 MB or more.

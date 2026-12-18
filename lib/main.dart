@@ -648,6 +648,7 @@ class CartLine {
 
 class SaleReceipt {
   const SaleReceipt({
+    required this.id,
     required this.number,
     required this.createdAt,
     required this.lines,
@@ -656,6 +657,7 @@ class SaleReceipt {
     required this.syncState,
   });
 
+  final String id;
   final String number;
   final DateTime createdAt;
   final List<CartLine> lines;
@@ -663,11 +665,68 @@ class SaleReceipt {
   final String paymentMethod;
   final String syncState;
 
+  factory SaleReceipt.fromDocument(
+    DocumentSnapshot<Map<String, dynamic>> document,
+  ) {
+    final data = document.data() ?? {};
+    final createdAt =
+        (data['createdAt'] as Timestamp?)?.toDate() ?? DateTime.now();
+    final rawLines = data['lines'] as List<dynamic>? ?? const <dynamic>[];
+    return SaleReceipt(
+      id: document.id,
+      number: data['number'] as String? ?? document.id,
+      createdAt: createdAt,
+      lines: rawLines
+          .whereType<Map<dynamic, dynamic>>()
+          .map(_lineFromMap)
+          .toList(growable: false),
+      total: (data['total'] as num?)?.toInt() ?? 0,
+      paymentMethod: data['paymentMethod'] as String? ?? 'Unknown',
+      syncState: data['syncState'] as String? ?? 'Synced',
+    );
+  }
+
+  static CartLine _lineFromMap(Map<dynamic, dynamic> data) {
+    final category = data['category'] as String? ?? 'Uncategorized';
+    return CartLine(
+      item: CatalogItem(
+        id: data['itemId'] as String? ?? 'unknown',
+        name: data['name'] as String? ?? 'Unnamed item',
+        category: category,
+        price: (data['unitPrice'] as num?)?.toInt() ?? 0,
+        icon: iconForCategory(category),
+        imageUrl: data['imageUrl'] as String?,
+      ),
+      quantity: (data['quantity'] as num?)?.toInt() ?? 1,
+    );
+  }
+
+  Map<String, dynamic> toDocument() => {
+    'number': number,
+    'createdAt': Timestamp.fromDate(createdAt),
+    'total': total,
+    'paymentMethod': paymentMethod,
+    'syncState': syncState,
+    'lines': lines
+        .map(
+          (line) => {
+            'itemId': line.item.id,
+            'name': line.item.name,
+            'category': line.item.category,
+            'unitPrice': line.item.price,
+            'quantity': line.quantity,
+            if (line.item.imageUrl != null) 'imageUrl': line.item.imageUrl,
+          },
+        )
+        .toList(growable: false),
+  };
+
   SaleReceipt copyWith({
     List<CartLine>? lines,
     int? total,
     String? syncState,
   }) => SaleReceipt(
+    id: id,
     number: number,
     createdAt: createdAt,
     lines: lines ?? this.lines,
@@ -701,9 +760,10 @@ class _PilotHomeState extends State<PilotHome> {
   String _category = 'All';
   bool? _online;
   StreamSubscription<InternetStatus>? _connectionSubscription;
-  int _receiptSequence = 1;
+  StreamSubscription<QuerySnapshot<Map<String, dynamic>>>? _salesSubscription;
   ReceiptPrinterConfig? _printerConfig;
   bool _printing = false;
+  bool _savingSale = false;
   String? _editingReceiptNumber;
 
   @override
@@ -711,6 +771,36 @@ class _PilotHomeState extends State<PilotHome> {
     super.initState();
     _startConnectionMonitor();
     _loadPrinterConfig();
+    _startSalesListener();
+  }
+
+  CollectionReference<Map<String, dynamic>> get _sales => FirebaseFirestore
+      .instance
+      .collection('businesses')
+      .doc(widget.businessId)
+      .collection('sales');
+
+  void _startSalesListener() {
+    _salesSubscription = _sales
+        .orderBy('createdAt', descending: true)
+        .snapshots()
+        .listen((snapshot) {
+          if (mounted) {
+            setState(() {
+              _receipts
+                ..clear()
+                ..addAll(
+                  snapshot.docs.map(
+                    (document) => SaleReceipt.fromDocument(document).copyWith(
+                      syncState: document.metadata.hasPendingWrites
+                          ? 'Pending sync'
+                          : 'Synced',
+                    ),
+                  ),
+                );
+            });
+          }
+        });
   }
 
   Future<void> _loadPrinterConfig() async {
@@ -732,6 +822,7 @@ class _PilotHomeState extends State<PilotHome> {
   @override
   void dispose() {
     _connectionSubscription?.cancel();
+    _salesSubscription?.cancel();
     _searchController.dispose();
     super.dispose();
   }
@@ -802,7 +893,7 @@ class _PilotHomeState extends State<PilotHome> {
     });
   }
 
-  void _saveSaleEdit() {
+  Future<void> _saveSaleEdit() async {
     final receiptNumber = _editingReceiptNumber;
     if (receiptNumber == null || _cart.isEmpty) return;
     final receiptIndex = _receipts.indexWhere(
@@ -814,30 +905,80 @@ class _PilotHomeState extends State<PilotHome> {
       total: _total,
       syncState: _online == true ? 'Synced' : 'Pending sync',
     );
-    setState(() {
-      _receipts[receiptIndex] = revisedReceipt;
-      _cart.clear();
-      _editingReceiptNumber = null;
-      _tab = 2;
-    });
-    ScaffoldMessenger.of(
-      context,
-    ).showSnackBar(SnackBar(content: Text('Saved changes to $receiptNumber.')));
+    final originalReceipt = _receipts[receiptIndex];
+    setState(() => _savingSale = true);
+    try {
+      final saleReference = _sales.doc(originalReceipt.id);
+      await saleReference.update({
+        ...revisedReceipt.toDocument(),
+        'updatedAt': FieldValue.serverTimestamp(),
+        'revision': FieldValue.increment(1),
+      });
+      await _writeSaleAudit(
+        saleReference,
+        action: 'updated',
+        sale: revisedReceipt,
+        previousTotal: originalReceipt.total,
+      );
+      if (!mounted) return;
+      setState(() {
+        _cart.clear();
+        _editingReceiptNumber = null;
+        _tab = 2;
+      });
+      ScaffoldMessenger.of(context).showSnackBar(
+        SnackBar(content: Text('Saved changes to $receiptNumber.')),
+      );
+    } on FirebaseException catch (error) {
+      if (mounted) {
+        ScaffoldMessenger.of(context).showSnackBar(
+          SnackBar(
+            content: Text(error.message ?? 'Unable to save sale changes.'),
+          ),
+        );
+      }
+    } finally {
+      if (mounted) setState(() => _savingSale = false);
+    }
   }
 
-  void _completeSale(String method) {
+  Future<void> _completeSale(String method) async {
     if (_cart.isEmpty) return;
+    final reference = _sales.doc();
+    final createdAt = DateTime.now();
     final receipt = SaleReceipt(
-      number: 'SC-01-${_receiptSequence.toString().padLeft(4, '0')}',
-      createdAt: DateTime.now(),
+      id: reference.id,
+      number: 'SC-${createdAt.millisecondsSinceEpoch}',
+      createdAt: createdAt,
       lines: _cart.values.toList(growable: false),
       total: _total,
       paymentMethod: method,
       syncState: _online == true ? 'Synced' : 'Pending sync',
     );
+    setState(() => _savingSale = true);
+    try {
+      await reference.set({
+        ...receipt.toDocument(),
+        'createdBy': widget.user.uid,
+        'createdByEmail': widget.user.email,
+        'updatedAt': FieldValue.serverTimestamp(),
+        'revision': 1,
+      });
+      await _writeSaleAudit(reference, action: 'created', sale: receipt);
+    } on FirebaseException catch (error) {
+      if (mounted) {
+        ScaffoldMessenger.of(context).showSnackBar(
+          SnackBar(
+            content: Text(error.message ?? 'Unable to record this sale.'),
+          ),
+        );
+      }
+      return;
+    } finally {
+      if (mounted) setState(() => _savingSale = false);
+    }
+    if (!mounted) return;
     setState(() {
-      _receipts.insert(0, receipt);
-      _receiptSequence++;
       _cart.clear();
     });
     showDialog<void>(
@@ -867,6 +1008,24 @@ class _PilotHomeState extends State<PilotHome> {
         ],
       ),
     );
+  }
+
+  Future<void> _writeSaleAudit(
+    DocumentReference<Map<String, dynamic>> saleReference, {
+    required String action,
+    required SaleReceipt sale,
+    int? previousTotal,
+  }) {
+    return saleReference.collection('audit').add({
+      'action': action,
+      'actorId': widget.user.uid,
+      'actorEmail': widget.user.email,
+      'occurredAt': Timestamp.fromDate(DateTime.now()),
+      'serverOccurredAt': FieldValue.serverTimestamp(),
+      'previousTotal': previousTotal,
+      'total': sale.total,
+      'lineCount': sale.lines.length,
+    });
   }
 
   Future<void> _printReceipt(SaleReceipt receipt) async {
@@ -1021,6 +1180,7 @@ class _PilotHomeState extends State<PilotHome> {
     );
     await _printReceipt(
       SaleReceipt(
+        id: 'test',
         number: 'TEST-${DateTime.now().millisecondsSinceEpoch}',
         createdAt: DateTime.now(),
         lines: [CartLine(item: testItem, quantity: 1)],
@@ -1098,11 +1258,108 @@ class _PilotHomeState extends State<PilotHome> {
             ),
             const SizedBox(height: 8),
             OutlinedButton.icon(
+              onPressed: () => _showSaleAudit(receipt),
+              icon: const Icon(Icons.history_outlined),
+              label: const Text('Audit history'),
+            ),
+            const SizedBox(height: 8),
+            OutlinedButton.icon(
               onPressed: () {},
               icon: const Icon(Icons.ios_share_outlined),
               label: const Text('Share receipt'),
             ),
           ],
+        ),
+      ),
+    );
+  }
+
+  void _showSaleAudit(SaleReceipt receipt) {
+    showModalBottomSheet<void>(
+      context: context,
+      showDragHandle: true,
+      builder: (context) => SafeArea(
+        child: SizedBox(
+          height: 420,
+          child: Padding(
+            padding: const EdgeInsets.fromLTRB(20, 4, 20, 20),
+            child: Column(
+              crossAxisAlignment: CrossAxisAlignment.start,
+              children: [
+                Text(
+                  'Audit history',
+                  style: Theme.of(
+                    context,
+                  ).textTheme.titleLarge?.copyWith(fontWeight: FontWeight.w800),
+                ),
+                Text(receipt.number),
+                const SizedBox(height: 12),
+                Expanded(
+                  child: StreamBuilder<QuerySnapshot<Map<String, dynamic>>>(
+                    stream: _sales
+                        .doc(receipt.id)
+                        .collection('audit')
+                        .orderBy('occurredAt', descending: true)
+                        .snapshots(),
+                    builder: (context, snapshot) {
+                      if (snapshot.hasError) {
+                        return const Center(
+                          child: Text('Unable to load audit history.'),
+                        );
+                      }
+                      if (!snapshot.hasData) {
+                        return const Center(child: CircularProgressIndicator());
+                      }
+                      final events = snapshot.data!.docs;
+                      if (events.isEmpty) {
+                        return const Center(
+                          child: Text('No audit events recorded yet.'),
+                        );
+                      }
+                      return ListView.separated(
+                        itemCount: events.length,
+                        separatorBuilder: (_, _) => const Divider(),
+                        itemBuilder: (context, index) {
+                          final event = events[index].data();
+                          final action =
+                              event['action'] as String? ?? 'updated';
+                          final occurredAt = (event['occurredAt'] as Timestamp?)
+                              ?.toDate();
+                          final previousTotal = (event['previousTotal'] as num?)
+                              ?.toInt();
+                          final total = (event['total'] as num?)?.toInt() ?? 0;
+                          return ListTile(
+                            contentPadding: EdgeInsets.zero,
+                            leading: Icon(
+                              action == 'created'
+                                  ? Icons.add_circle_outline
+                                  : Icons.edit_outlined,
+                            ),
+                            title: Text(
+                              action == 'created'
+                                  ? 'Sale created'
+                                  : 'Sale updated',
+                            ),
+                            subtitle: Text(
+                              '${event['actorEmail'] as String? ?? 'Vendor'}'
+                              '${occurredAt == null ? '' : ' · ${_receiptTimestamp(occurredAt)}'}'
+                              '${previousTotal == null ? '' : '\n${money(previousTotal)} → ${money(total)}'}',
+                            ),
+                            trailing: Text(
+                              money(total),
+                              style: const TextStyle(
+                                fontWeight: FontWeight.w700,
+                              ),
+                            ),
+                          );
+                        },
+                      );
+                    },
+                  ),
+                ),
+              ],
+            ),
+          ),
         ),
       ),
     );
@@ -1497,7 +1754,7 @@ class _PilotHomeState extends State<PilotHome> {
         SizedBox(
           width: double.infinity,
           child: FilledButton.icon(
-            onPressed: _cart.isEmpty
+            onPressed: _cart.isEmpty || _savingSale
                 ? null
                 : _editingSale
                 ? _saveSaleEdit
@@ -1506,7 +1763,9 @@ class _PilotHomeState extends State<PilotHome> {
               _editingSale ? Icons.save_outlined : Icons.payments_outlined,
             ),
             label: Text(
-              _editingSale
+              _savingSale
+                  ? 'Saving…'
+                  : _editingSale
                   ? 'Save changes ${money(_total)}'
                   : 'Charge ${money(_total)}',
             ),
@@ -1561,19 +1820,19 @@ class _PilotHomeState extends State<PilotHome> {
             Text('Total ${money(_total)}'),
             const SizedBox(height: 18),
             FilledButton(
-              onPressed: () {
+              onPressed: () async {
                 Navigator.pop(context);
                 closeCart?.call();
-                _completeSale('Cash');
+                await _completeSale('Cash');
               },
               child: const Text('Cash'),
             ),
             const SizedBox(height: 8),
             OutlinedButton(
-              onPressed: () {
+              onPressed: () async {
                 Navigator.pop(context);
                 closeCart?.call();
-                _completeSale('Card');
+                await _completeSale('Card');
               },
               child: const Text('Card recorded externally'),
             ),

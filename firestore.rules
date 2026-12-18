@@ -10,8 +10,20 @@ service cloud.firestore {
       allow create: if ownsBusiness(businessId);
       allow read, update, delete: if ownsBusiness(businessId);
 
-      match /{document=**} {
+      match /categories/{categoryId} {
         allow read, write: if ownsBusiness(businessId);
+      }
+
+      match /items/{itemId} {
+        allow read, write: if ownsBusiness(businessId);
+      }
+
+      match /sales/{saleId} {
+        allow read, write: if ownsBusiness(businessId);
+
+        match /audit/{auditId} {
+          allow read, create: if ownsBusiness(businessId);
+        }
       }
     }
   }
