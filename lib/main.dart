@@ -637,6 +637,24 @@ class NetworkReceiptPrinter {
     final bytes = <int>[...generator.reset()];
     bytes.addAll(
       generator.text(
+        'Swift Counter',
+        styles: const PosStyles(
+          align: PosAlign.center,
+          bold: true,
+          height: PosTextSize.size2,
+          width: PosTextSize.size2,
+        ),
+      ),
+    );
+    bytes.addAll(
+      generator.text(
+        'A Cistem Code project',
+        styles: const PosStyles(align: PosAlign.center),
+        linesAfter: 1,
+      ),
+    );
+    bytes.addAll(
+      generator.text(
         businessName,
         styles: const PosStyles(
           align: PosAlign.center,
