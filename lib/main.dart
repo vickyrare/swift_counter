@@ -1039,6 +1039,7 @@ class _PilotHomeState extends State<PilotHome> {
             const <CatalogItem>[];
         final pages = [
           _sellPage(catalog),
+          _cartPanel(),
           _salesPage(),
           VendorCatalogTab(businessId: widget.businessId, items: catalog),
           _settingsPage(),
@@ -1108,6 +1109,11 @@ class _PilotHomeState extends State<PilotHome> {
                 icon: Icon(Icons.point_of_sale_outlined),
                 selectedIcon: Icon(Icons.point_of_sale),
                 label: 'Sell',
+              ),
+              NavigationDestination(
+                icon: Icon(Icons.shopping_cart_outlined),
+                selectedIcon: Icon(Icons.shopping_cart),
+                label: 'Current sale',
               ),
               NavigationDestination(
                 icon: Icon(Icons.receipt_long_outlined),
@@ -1268,20 +1274,7 @@ class _PilotHomeState extends State<PilotHome> {
     child: Padding(
       padding: const EdgeInsets.all(12),
       child: FilledButton(
-        onPressed: _cart.isEmpty
-            ? null
-            : () => showModalBottomSheet<void>(
-                context: context,
-                isScrollControlled: true,
-                builder: (cartSheetContext) => StatefulBuilder(
-                  builder: (context, setSheetState) => SafeArea(
-                    child: _cartPanel(
-                      rebuildSheet: () => setSheetState(() {}),
-                      closeCart: () => Navigator.pop(cartSheetContext),
-                    ),
-                  ),
-                ),
-              ),
+        onPressed: _cart.isEmpty ? null : () => setState(() => _tab = 1),
         child: Padding(
           padding: const EdgeInsets.all(4),
           child: Row(
