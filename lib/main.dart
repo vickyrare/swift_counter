@@ -2778,6 +2778,8 @@ class _ItemEditorScreenState extends State<ItemEditorScreen> {
   bool _removeImage = false;
   bool _saving = false;
   String? _error;
+  String? _saveStatus;
+  double? _uploadProgress;
 
   bool get _isEditing => widget.item != null;
 
@@ -2828,6 +2830,10 @@ class _ItemEditorScreenState extends State<ItemEditorScreen> {
     setState(() {
       _saving = true;
       _error = null;
+      _saveStatus = _selectedImage == null
+          ? 'Saving item…'
+          : 'Optimizing image…';
+      _uploadProgress = null;
     });
     try {
       final itemReference = _isEditing
@@ -2849,33 +2855,82 @@ class _ItemEditorScreenState extends State<ItemEditorScreen> {
       };
 
       if (_selectedImage != null) {
-        final compressed = await FlutterImageCompress.compressWithFile(
-          _selectedImage!.path,
-          minWidth: 960,
-          minHeight: 960,
-          quality: 72,
-          format: CompressFormat.jpeg,
-        );
-        final thumbnail = await FlutterImageCompress.compressWithFile(
-          _selectedImage!.path,
-          minWidth: 360,
-          minHeight: 360,
-          quality: 64,
-          format: CompressFormat.jpeg,
-        );
+        final images = await Future.wait<Uint8List?>([
+          FlutterImageCompress.compressWithFile(
+            _selectedImage!.path,
+            minWidth: 800,
+            minHeight: 800,
+            quality: 66,
+            format: CompressFormat.jpeg,
+          ),
+          FlutterImageCompress.compressWithFile(
+            _selectedImage!.path,
+            minWidth: 320,
+            minHeight: 320,
+            quality: 58,
+            format: CompressFormat.jpeg,
+          ),
+        ]).timeout(const Duration(seconds: 25));
+        final compressed = images[0];
+        final thumbnail = images[1];
         if (compressed == null || thumbnail == null) {
           throw StateError('Could not compress the selected image.');
         }
-        await storageReference.putData(
+        if (mounted) {
+          setState(() {
+            _saveStatus = 'Uploading image…';
+            _uploadProgress = 0;
+          });
+        }
+        var mainTransferred = 0;
+        var thumbnailTransferred = 0;
+        final mainTask = storageReference.putData(
           compressed,
           SettableMetadata(contentType: 'image/jpeg'),
         );
-        await thumbnailReference.putData(
+        final thumbnailTask = thumbnailReference.putData(
           thumbnail,
           SettableMetadata(contentType: 'image/jpeg'),
         );
-        data['imageUrl'] = await storageReference.getDownloadURL();
-        data['thumbnailUrl'] = await thumbnailReference.getDownloadURL();
+        void updateUploadProgress() {
+          if (!mounted) return;
+          final totalBytes = compressed.length + thumbnail.length;
+          setState(() {
+            _uploadProgress =
+                (mainTransferred + thumbnailTransferred) / totalBytes;
+          });
+        }
+
+        final mainSubscription = mainTask.snapshotEvents.listen((snapshot) {
+          mainTransferred = snapshot.bytesTransferred;
+          updateUploadProgress();
+        });
+        final thumbnailSubscription = thumbnailTask.snapshotEvents.listen((
+          snapshot,
+        ) {
+          thumbnailTransferred = snapshot.bytesTransferred;
+          updateUploadProgress();
+        });
+        try {
+          await Future.wait([mainTask, thumbnailTask]).timeout(
+            const Duration(seconds: 45),
+            onTimeout: () {
+              mainTask.cancel();
+              thumbnailTask.cancel();
+              throw TimeoutException('Image upload timed out.');
+            },
+          );
+        } finally {
+          await mainSubscription.cancel();
+          await thumbnailSubscription.cancel();
+        }
+        if (mounted) setState(() => _saveStatus = 'Finalizing image…');
+        final imageUrls = await Future.wait([
+          storageReference.getDownloadURL(),
+          thumbnailReference.getDownloadURL(),
+        ]).timeout(const Duration(seconds: 15));
+        data['imageUrl'] = imageUrls[0];
+        data['thumbnailUrl'] = imageUrls[1];
       } else if (_removeImage) {
         data['imageUrl'] = FieldValue.delete();
         data['thumbnailUrl'] = FieldValue.delete();
@@ -2895,7 +2950,10 @@ class _ItemEditorScreenState extends State<ItemEditorScreen> {
         }
       }
 
-      await itemReference.set(data, SetOptions(merge: true));
+      if (mounted) setState(() => _saveStatus = 'Saving item…');
+      await itemReference
+          .set(data, SetOptions(merge: true))
+          .timeout(const Duration(seconds: 15));
       if (mounted) {
         Navigator.pop(context);
       }
@@ -2903,10 +2961,27 @@ class _ItemEditorScreenState extends State<ItemEditorScreen> {
       if (mounted) {
         setState(() => _error = error.message ?? 'Unable to save item.');
       }
+    } on TimeoutException catch (_) {
+      if (mounted) {
+        setState(
+          () => _error =
+              'Image upload timed out. Check your connection and try again.',
+        );
+      }
     } on StateError catch (error) {
       if (mounted) setState(() => _error = error.message.toString());
+    } catch (_) {
+      if (mounted) {
+        setState(() => _error = 'Unable to save this image. Please try again.');
+      }
     } finally {
-      if (mounted) setState(() => _saving = false);
+      if (mounted) {
+        setState(() {
+          _saving = false;
+          _saveStatus = null;
+          _uploadProgress = null;
+        });
+      }
     }
   }
 
@@ -3066,6 +3141,12 @@ class _ItemEditorScreenState extends State<ItemEditorScreen> {
                   ? null
                   : (value) => setState(() => _category = value!),
             ),
+            if (_saving && _saveStatus != null) ...[
+              const SizedBox(height: 16),
+              Text(_saveStatus!),
+              const SizedBox(height: 8),
+              LinearProgressIndicator(value: _uploadProgress),
+            ],
             if (_error != null) ...[
               const SizedBox(height: 14),
               Text(
@@ -3078,7 +3159,7 @@ class _ItemEditorScreenState extends State<ItemEditorScreen> {
               onPressed: _saving ? null : _save,
               child: Text(
                 _saving
-                    ? 'Saving…'
+                    ? _saveStatus ?? 'Saving…'
                     : _isEditing
                     ? 'Save changes'
                     : 'Add item',
