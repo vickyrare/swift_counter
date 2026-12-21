@@ -2537,19 +2537,12 @@ class VendorCatalogTab extends StatelessWidget {
                   .collection('items')
                   .where('category', isEqualTo: category.name)
                   .get();
-              final batch = FirebaseFirestore.instance.batch();
-              batch.update(_categories.doc(category.id), {
+              await _categories.doc(category.id).update({
                 'name': name,
                 'nameKey': name.toLowerCase(),
                 'updatedAt': FieldValue.serverTimestamp(),
               });
-              for (final item in matchingItems.docs) {
-                batch.update(item.reference, {
-                  'category': name,
-                  'updatedAt': FieldValue.serverTimestamp(),
-                });
-              }
-              await batch.commit();
+              await _moveItemsToCategory(matchingItems.docs, name);
               if (dialogContext.mounted) Navigator.pop(dialogContext);
             },
             child: const Text('Save'),
@@ -2563,45 +2556,103 @@ class VendorCatalogTab extends StatelessWidget {
   Future<void> _deleteCategory(
     BuildContext context,
     CatalogCategory category,
+    List<CatalogCategory> allCategories,
   ) async {
     final matchingItems = await FirebaseFirestore.instance
         .collection('businesses')
         .doc(businessId)
         .collection('items')
         .where('category', isEqualTo: category.name)
-        .limit(1)
         .get();
     if (!context.mounted) return;
-    if (matchingItems.docs.isNotEmpty) {
-      if (context.mounted) {
-        ScaffoldMessenger.of(context).showSnackBar(
-          SnackBar(
-            content: Text(
-              'Move or delete items in ${category.name} before deleting this category.',
-            ),
-          ),
-        );
-      }
+    final destinationCategories = allCategories
+        .where((candidate) => candidate.id != category.id)
+        .toList(growable: false);
+    if (matchingItems.docs.isNotEmpty && destinationCategories.isEmpty) {
+      ScaffoldMessenger.of(context).showSnackBar(
+        const SnackBar(
+          content: Text('Create another category before moving these items.'),
+        ),
+      );
       return;
     }
+    var destination = destinationCategories.isEmpty
+        ? null
+        : destinationCategories.first;
     final confirmed = await showDialog<bool>(
       context: context,
-      builder: (dialogContext) => AlertDialog(
-        title: Text('Delete ${category.name}?'),
-        content: const Text('This category has no items and can be deleted.'),
-        actions: [
-          TextButton(
-            onPressed: () => Navigator.pop(dialogContext, false),
-            child: const Text('Cancel'),
-          ),
-          FilledButton(
-            onPressed: () => Navigator.pop(dialogContext, true),
-            child: const Text('Delete'),
-          ),
-        ],
+      builder: (dialogContext) => StatefulBuilder(
+        builder: (context, setDialogState) => AlertDialog(
+          title: Text('Delete ${category.name}?'),
+          content: matchingItems.docs.isEmpty
+              ? const Text('This category has no items and can be deleted.')
+              : Column(
+                  mainAxisSize: MainAxisSize.min,
+                  crossAxisAlignment: CrossAxisAlignment.start,
+                  children: [
+                    Text(
+                      '${matchingItems.docs.length} item${matchingItems.docs.length == 1 ? '' : 's'} will be moved before this category is deleted.',
+                    ),
+                    const SizedBox(height: 16),
+                    DropdownButtonFormField<CatalogCategory>(
+                      value: destination,
+                      decoration: const InputDecoration(
+                        labelText: 'Move items to',
+                      ),
+                      items: destinationCategories
+                          .map(
+                            (candidate) => DropdownMenuItem(
+                              value: candidate,
+                              child: Text(candidate.name),
+                            ),
+                          )
+                          .toList(),
+                      onChanged: (value) =>
+                          setDialogState(() => destination = value),
+                    ),
+                  ],
+                ),
+          actions: [
+            TextButton(
+              onPressed: () => Navigator.pop(dialogContext, false),
+              child: const Text('Cancel'),
+            ),
+            FilledButton(
+              onPressed: matchingItems.docs.isNotEmpty && destination == null
+                  ? null
+                  : () => Navigator.pop(dialogContext, true),
+              child: Text(
+                matchingItems.docs.isEmpty ? 'Delete' : 'Move & delete',
+              ),
+            ),
+          ],
+        ),
       ),
     );
-    if (confirmed == true) await _categories.doc(category.id).delete();
+    if (confirmed != true) return;
+    if (destination != null) {
+      await _moveItemsToCategory(matchingItems.docs, destination!.name);
+    }
+    await _categories.doc(category.id).delete();
+  }
+
+  Future<void> _moveItemsToCategory(
+    List<QueryDocumentSnapshot<Map<String, dynamic>>> items,
+    String categoryName,
+  ) async {
+    for (var start = 0; start < items.length; start += 500) {
+      final batch = FirebaseFirestore.instance.batch();
+      for (final item in items.sublist(
+        start,
+        (start + 500).clamp(0, items.length),
+      )) {
+        batch.update(item.reference, {
+          'category': categoryName,
+          'updatedAt': FieldValue.serverTimestamp(),
+        });
+      }
+      await batch.commit();
+    }
   }
 
   Future<void> _openItemEditor(
@@ -2637,6 +2688,11 @@ class VendorCatalogTab extends StatelessWidget {
         final categories = categoryDocuments
             .map((category) => category.name)
             .toList(growable: false);
+        final itemCounts = <String, int>{};
+        for (final item in items) {
+          final key = item.category.trim().toLowerCase();
+          itemCounts[key] = (itemCounts[key] ?? 0) + 1;
+        }
         return ListView(
           padding: const EdgeInsets.all(20),
           children: [
@@ -2671,21 +2727,44 @@ class VendorCatalogTab extends StatelessWidget {
                   : '${categories.length} categories · ${items.length} items',
             ),
             const SizedBox(height: 16),
-            if (categories.isNotEmpty)
-              Wrap(
-                spacing: 8,
-                runSpacing: 8,
-                children: categoryDocuments
-                    .map(
-                      (category) => InputChip(
-                        label: Text(category.name),
-                        tooltip: 'Edit ${category.name}',
-                        onPressed: () => _editCategory(context, category),
-                        onDeleted: () => _deleteCategory(context, category),
-                      ),
-                    )
-                    .toList(),
+            if (categories.isNotEmpty) ...[
+              Text(
+                'Categories',
+                style: Theme.of(
+                  context,
+                ).textTheme.titleMedium?.copyWith(fontWeight: FontWeight.w700),
               ),
+              const SizedBox(height: 8),
+              ...categoryDocuments.map(
+                (category) => Card(
+                  child: ListTile(
+                    leading: CircleAvatar(
+                      child: Text(
+                        '${itemCounts[category.name.trim().toLowerCase()] ?? 0}',
+                      ),
+                    ),
+                    title: Text(category.name),
+                    subtitle: Text(
+                      '${itemCounts[category.name.trim().toLowerCase()] ?? 0} item${(itemCounts[category.name.trim().toLowerCase()] ?? 0) == 1 ? '' : 's'}',
+                    ),
+                    onTap: () => _editCategory(context, category),
+                    trailing: PopupMenuButton<String>(
+                      onSelected: (action) {
+                        if (action == 'edit') {
+                          _editCategory(context, category);
+                        } else {
+                          _deleteCategory(context, category, categoryDocuments);
+                        }
+                      },
+                      itemBuilder: (context) => const [
+                        PopupMenuItem(value: 'edit', child: Text('Rename')),
+                        PopupMenuItem(value: 'delete', child: Text('Delete')),
+                      ],
+                    ),
+                  ),
+                ),
+              ),
+            ],
             const SizedBox(height: 16),
             if (items.isEmpty)
               const Padding(
