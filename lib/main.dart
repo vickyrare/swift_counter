@@ -28,14 +28,103 @@ class SwiftCounterApp extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) {
-    const primary = Color(0xFF2563EB);
+    const primary = Color(0xFF3149B9);
+    final colorScheme = ColorScheme.fromSeed(
+      seedColor: primary,
+      brightness: Brightness.light,
+      surface: const Color(0xFFFBF9FF),
+    );
     return MaterialApp(
       title: 'SwiftCounter',
       debugShowCheckedModeBanner: false,
       theme: ThemeData(
-        colorScheme: ColorScheme.fromSeed(seedColor: primary),
-        scaffoldBackgroundColor: const Color(0xFFF7F7F5),
+        colorScheme: colorScheme,
+        scaffoldBackgroundColor: const Color(0xFFFBF9FF),
         useMaterial3: true,
+        appBarTheme: AppBarTheme(
+          backgroundColor: const Color(0xFFFBF9FF),
+          foregroundColor: colorScheme.onSurface,
+          elevation: 0,
+          scrolledUnderElevation: 0,
+          surfaceTintColor: Colors.transparent,
+          titleTextStyle: TextStyle(
+            color: colorScheme.onSurface,
+            fontSize: 20,
+            fontWeight: FontWeight.w800,
+            letterSpacing: -.4,
+          ),
+        ),
+        cardTheme: CardThemeData(
+          color: colorScheme.surface,
+          surfaceTintColor: Colors.transparent,
+          elevation: 0,
+          margin: EdgeInsets.zero,
+          shape: RoundedRectangleBorder(
+            borderRadius: BorderRadius.circular(20),
+            side: BorderSide(color: colorScheme.outlineVariant),
+          ),
+        ),
+        inputDecorationTheme: InputDecorationTheme(
+          filled: true,
+          fillColor: colorScheme.surfaceContainerHighest.withValues(alpha: .52),
+          contentPadding: const EdgeInsets.symmetric(
+            horizontal: 16,
+            vertical: 16,
+          ),
+          border: OutlineInputBorder(
+            borderRadius: BorderRadius.circular(16),
+            borderSide: BorderSide.none,
+          ),
+          enabledBorder: OutlineInputBorder(
+            borderRadius: BorderRadius.circular(16),
+            borderSide: BorderSide(color: colorScheme.outlineVariant),
+          ),
+          focusedBorder: OutlineInputBorder(
+            borderRadius: BorderRadius.circular(16),
+            borderSide: BorderSide(color: colorScheme.primary, width: 2),
+          ),
+        ),
+        filledButtonTheme: FilledButtonThemeData(
+          style: FilledButton.styleFrom(
+            minimumSize: const Size(0, 52),
+            padding: const EdgeInsets.symmetric(horizontal: 20),
+            shape: RoundedRectangleBorder(
+              borderRadius: BorderRadius.circular(16),
+            ),
+            textStyle: const TextStyle(fontWeight: FontWeight.w700),
+          ),
+        ),
+        outlinedButtonTheme: OutlinedButtonThemeData(
+          style: OutlinedButton.styleFrom(
+            minimumSize: const Size(0, 52),
+            padding: const EdgeInsets.symmetric(horizontal: 20),
+            shape: RoundedRectangleBorder(
+              borderRadius: BorderRadius.circular(16),
+            ),
+            side: BorderSide(color: colorScheme.outlineVariant),
+            textStyle: const TextStyle(fontWeight: FontWeight.w700),
+          ),
+        ),
+        chipTheme: ChipThemeData(
+          shape: RoundedRectangleBorder(
+            borderRadius: BorderRadius.circular(12),
+          ),
+          side: BorderSide(color: colorScheme.outlineVariant),
+          padding: const EdgeInsets.symmetric(horizontal: 10),
+        ),
+        navigationBarTheme: NavigationBarThemeData(
+          height: 76,
+          backgroundColor: colorScheme.surface,
+          indicatorColor: colorScheme.secondaryContainer,
+          labelTextStyle: WidgetStateProperty.resolveWith(
+            (states) => TextStyle(
+              fontSize: 12,
+              fontWeight: states.contains(WidgetState.selected)
+                  ? FontWeight.w800
+                  : FontWeight.w600,
+            ),
+          ),
+        ),
       ),
       home: home ?? const SplashScreen(),
     );
@@ -1657,42 +1746,116 @@ class _PilotHomeState extends State<PilotHome> {
               const SizedBox(width: 8),
             ],
           ),
-          body: SafeArea(child: pages[_tab]),
-          bottomNavigationBar: NavigationBar(
-            selectedIndex: _tab,
-            onDestinationSelected: (value) => setState(() => _tab = value),
-            destinations: const [
-              NavigationDestination(
-                icon: Icon(Icons.point_of_sale_outlined),
-                selectedIcon: Icon(Icons.point_of_sale),
-                label: 'Sell',
-              ),
-              NavigationDestination(
-                icon: Icon(Icons.shopping_cart_outlined),
-                selectedIcon: Icon(Icons.shopping_cart),
-                label: 'Current sale',
-              ),
-              NavigationDestination(
-                icon: Icon(Icons.receipt_long_outlined),
-                selectedIcon: Icon(Icons.receipt_long),
-                label: 'Sales',
-              ),
-              NavigationDestination(
-                icon: Icon(Icons.inventory_2_outlined),
-                selectedIcon: Icon(Icons.inventory_2),
-                label: 'Catalog',
-              ),
-              NavigationDestination(
-                icon: Icon(Icons.bar_chart_outlined),
-                selectedIcon: Icon(Icons.bar_chart),
-                label: 'Reports',
-              ),
-              NavigationDestination(
-                icon: Icon(Icons.settings_outlined),
-                selectedIcon: Icon(Icons.settings),
-                label: 'Settings',
-              ),
-            ],
+          body: SafeArea(
+            child: LayoutBuilder(
+              builder: (context, constraints) {
+                final useRail = constraints.maxWidth >= 840;
+                final destinations = const [
+                  NavigationDestination(
+                    icon: Icon(Icons.point_of_sale_outlined),
+                    selectedIcon: Icon(Icons.point_of_sale),
+                    label: 'Sell',
+                  ),
+                  NavigationDestination(
+                    icon: Icon(Icons.shopping_cart_outlined),
+                    selectedIcon: Icon(Icons.shopping_cart),
+                    label: 'Current sale',
+                  ),
+                  NavigationDestination(
+                    icon: Icon(Icons.receipt_long_outlined),
+                    selectedIcon: Icon(Icons.receipt_long),
+                    label: 'Sales',
+                  ),
+                  NavigationDestination(
+                    icon: Icon(Icons.inventory_2_outlined),
+                    selectedIcon: Icon(Icons.inventory_2),
+                    label: 'Catalog',
+                  ),
+                  NavigationDestination(
+                    icon: Icon(Icons.bar_chart_outlined),
+                    selectedIcon: Icon(Icons.bar_chart),
+                    label: 'Reports',
+                  ),
+                  NavigationDestination(
+                    icon: Icon(Icons.settings_outlined),
+                    selectedIcon: Icon(Icons.settings),
+                    label: 'Settings',
+                  ),
+                ];
+                if (!useRail) return pages[_tab];
+                return Row(
+                  children: [
+                    NavigationRail(
+                      selectedIndex: _tab,
+                      onDestinationSelected: (value) =>
+                          setState(() => _tab = value),
+                      extended: constraints.maxWidth >= 1120,
+                      minExtendedWidth: 196,
+                      labelType: NavigationRailLabelType.all,
+                      leading: const Padding(
+                        padding: EdgeInsets.only(top: 12, bottom: 16),
+                        child: Icon(Icons.storefront_rounded),
+                      ),
+                      destinations: destinations
+                          .map(
+                            (destination) => NavigationRailDestination(
+                              icon: destination.icon,
+                              selectedIcon: destination.selectedIcon,
+                              label: Text(destination.label),
+                            ),
+                          )
+                          .toList(),
+                    ),
+                    VerticalDivider(
+                      width: 1,
+                      color: Theme.of(context).colorScheme.outlineVariant,
+                    ),
+                    Expanded(child: pages[_tab]),
+                  ],
+                );
+              },
+            ),
+          ),
+          bottomNavigationBar: LayoutBuilder(
+            builder: (context, constraints) => constraints.maxWidth >= 840
+                ? const SizedBox.shrink()
+                : NavigationBar(
+                    selectedIndex: _tab,
+                    onDestinationSelected: (value) =>
+                        setState(() => _tab = value),
+                    destinations: const [
+                      NavigationDestination(
+                        icon: Icon(Icons.point_of_sale_outlined),
+                        selectedIcon: Icon(Icons.point_of_sale),
+                        label: 'Sell',
+                      ),
+                      NavigationDestination(
+                        icon: Icon(Icons.shopping_cart_outlined),
+                        selectedIcon: Icon(Icons.shopping_cart),
+                        label: 'Current sale',
+                      ),
+                      NavigationDestination(
+                        icon: Icon(Icons.receipt_long_outlined),
+                        selectedIcon: Icon(Icons.receipt_long),
+                        label: 'Sales',
+                      ),
+                      NavigationDestination(
+                        icon: Icon(Icons.inventory_2_outlined),
+                        selectedIcon: Icon(Icons.inventory_2),
+                        label: 'Catalog',
+                      ),
+                      NavigationDestination(
+                        icon: Icon(Icons.bar_chart_outlined),
+                        selectedIcon: Icon(Icons.bar_chart),
+                        label: 'Reports',
+                      ),
+                      NavigationDestination(
+                        icon: Icon(Icons.settings_outlined),
+                        selectedIcon: Icon(Icons.settings),
+                        label: 'Settings',
+                      ),
+                    ],
+                  ),
           ),
         );
       },
@@ -1737,12 +1900,19 @@ class _PilotHomeState extends State<PilotHome> {
         crossAxisAlignment: CrossAxisAlignment.start,
         children: [
           Text(
-            'Sell',
+            'Start a sale',
             style: Theme.of(
               context,
             ).textTheme.headlineSmall?.copyWith(fontWeight: FontWeight.w800),
           ),
-          const SizedBox(height: 14),
+          const SizedBox(height: 4),
+          Text(
+            'Choose items, then review the sale when you are ready.',
+            style: Theme.of(context).textTheme.bodyMedium?.copyWith(
+              color: Theme.of(context).colorScheme.onSurfaceVariant,
+            ),
+          ),
+          const SizedBox(height: 16),
           TextField(
             controller: _searchController,
             onChanged: (_) => setState(() {}),
@@ -1774,10 +1944,10 @@ class _PilotHomeState extends State<PilotHome> {
           Expanded(
             child: GridView.builder(
               gridDelegate: const SliverGridDelegateWithMaxCrossAxisExtent(
-                maxCrossAxisExtent: 190,
-                mainAxisSpacing: 12,
-                crossAxisSpacing: 12,
-                childAspectRatio: .82,
+                maxCrossAxisExtent: 220,
+                mainAxisSpacing: 14,
+                crossAxisSpacing: 14,
+                childAspectRatio: .78,
               ),
               itemCount: visible.length,
               itemBuilder: (context, index) {
@@ -1785,31 +1955,29 @@ class _PilotHomeState extends State<PilotHome> {
                 final quantity = _cart[item.id]?.quantity ?? 0;
                 return Card(
                   child: InkWell(
-                    borderRadius: BorderRadius.circular(12),
+                    borderRadius: BorderRadius.circular(20),
                     onTap: item.available ? () => _add(item) : null,
                     child: Opacity(
                       opacity: item.available ? 1 : .45,
                       child: Padding(
-                        padding: const EdgeInsets.all(14),
+                        padding: const EdgeInsets.all(12),
                         child: Column(
                           crossAxisAlignment: CrossAxisAlignment.start,
                           children: [
                             _sellItemImage(item),
-                            const SizedBox(height: 8),
+                            const SizedBox(height: 10),
                             Text(
                               item.name,
                               maxLines: 1,
                               overflow: TextOverflow.ellipsis,
-                              style: const TextStyle(
-                                fontWeight: FontWeight.w700,
-                              ),
+                              style: Theme.of(context).textTheme.titleSmall
+                                  ?.copyWith(fontWeight: FontWeight.w800),
                             ),
                             if (item.available) ...[
-                              const SizedBox(height: 6),
+                              const SizedBox(height: 8),
                               Row(
                                 children: [
                                   IconButton.filledTonal(
-                                    visualDensity: VisualDensity.compact,
                                     tooltip: 'Remove one ${item.name}',
                                     onPressed: quantity == 0
                                         ? null
@@ -1831,7 +1999,6 @@ class _PilotHomeState extends State<PilotHome> {
                                     ),
                                   ),
                                   IconButton.filled(
-                                    visualDensity: VisualDensity.compact,
                                     tooltip: 'Add one ${item.name}',
                                     onPressed: () => _add(item),
                                     icon: const Icon(Icons.add),
@@ -1899,19 +2066,24 @@ class _PilotHomeState extends State<PilotHome> {
   }
 
   Widget _cartSummaryButton() => Material(
-    color: Colors.white,
-    child: Padding(
-      padding: const EdgeInsets.all(12),
-      child: FilledButton(
-        onPressed: _cart.isEmpty ? null : () => setState(() => _tab = 1),
-        child: Padding(
-          padding: const EdgeInsets.all(4),
-          child: Row(
-            children: [
-              Text('Cart ($_itemCount)'),
-              const Spacer(),
-              Text(money(_total)),
-            ],
+    color: Theme.of(context).colorScheme.surface,
+    child: SafeArea(
+      top: false,
+      child: Padding(
+        padding: const EdgeInsets.fromLTRB(16, 8, 16, 12),
+        child: FilledButton(
+          onPressed: _cart.isEmpty ? null : () => setState(() => _tab = 1),
+          child: Padding(
+            padding: const EdgeInsets.symmetric(vertical: 2),
+            child: Row(
+              children: [
+                const Icon(Icons.shopping_bag_outlined),
+                const SizedBox(width: 10),
+                Text('Review sale · $_itemCount items'),
+                const Spacer(),
+                Text(money(_total)),
+              ],
+            ),
           ),
         ),
       ),
@@ -1922,7 +2094,12 @@ class _PilotHomeState extends State<PilotHome> {
     VoidCallback? rebuildSheet,
     VoidCallback? closeCart,
   }) => Container(
-    color: Colors.white,
+    decoration: BoxDecoration(
+      color: Theme.of(context).colorScheme.surface,
+      border: Border(
+        left: BorderSide(color: Theme.of(context).colorScheme.outlineVariant),
+      ),
+    ),
     padding: const EdgeInsets.all(20),
     child: Column(
       crossAxisAlignment: CrossAxisAlignment.start,
@@ -1966,9 +2143,8 @@ class _PilotHomeState extends State<PilotHome> {
                             children: [
                               Text(
                                 line.item.name,
-                                style: const TextStyle(
-                                  fontWeight: FontWeight.w700,
-                                ),
+                                style: Theme.of(context).textTheme.labelLarge
+                                    ?.copyWith(fontWeight: FontWeight.w800),
                               ),
                               Text(
                                 money(line.item.price),
@@ -2005,7 +2181,7 @@ class _PilotHomeState extends State<PilotHome> {
                   },
                 ),
         ),
-        const Divider(),
+        const Divider(height: 28),
         _totalRow('Subtotal', _subtotal),
         _totalRow('Tax', _tax),
         _totalRow('Total', _total, prominent: true),
