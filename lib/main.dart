@@ -1113,35 +1113,41 @@ class _PilotHomeState extends State<PilotHome> {
   ];
 
   DateTime get _reportRangeStart {
-    final today = DateUtils.dateOnly(DateTime.now());
-    switch (_reportPeriod) {
-      case ReportPeriod.daily:
-        return today;
-      case ReportPeriod.weekly:
-        return today.subtract(Duration(days: today.weekday - DateTime.monday));
-      case ReportPeriod.monthly:
-        return DateTime(today.year, today.month);
-      case ReportPeriod.yearly:
-        return DateTime(today.year);
-      case ReportPeriod.custom:
-        return DateUtils.dateOnly(_reportStart);
-    }
+    return DateUtils.dateOnly(_reportStart);
   }
 
   DateTime get _reportRangeEnd {
-    final today = DateUtils.dateOnly(DateTime.now());
-    switch (_reportPeriod) {
-      case ReportPeriod.daily:
-        return today;
-      case ReportPeriod.weekly:
-        return _reportRangeStart.add(const Duration(days: 6));
-      case ReportPeriod.monthly:
-        return DateTime(today.year, today.month + 1, 0);
-      case ReportPeriod.yearly:
-        return DateTime(today.year, 12, 31);
-      case ReportPeriod.custom:
-        return DateUtils.dateOnly(_reportEnd);
+    return DateUtils.dateOnly(_reportEnd);
+  }
+
+  void _selectReportPeriod(ReportPeriod period) {
+    if (period == ReportPeriod.custom) {
+      setState(() => _reportPeriod = period);
+      return;
     }
+
+    final today = DateUtils.dateOnly(DateTime.now());
+    final start = switch (period) {
+      ReportPeriod.daily => today,
+      ReportPeriod.weekly => today.subtract(
+        Duration(days: today.weekday - DateTime.monday),
+      ),
+      ReportPeriod.monthly => DateTime(today.year, today.month),
+      ReportPeriod.yearly => DateTime(today.year),
+      ReportPeriod.custom => today,
+    };
+    final end = switch (period) {
+      ReportPeriod.daily => today,
+      ReportPeriod.weekly => start.add(const Duration(days: 6)),
+      ReportPeriod.monthly => DateTime(today.year, today.month + 1, 0),
+      ReportPeriod.yearly => DateTime(today.year, 12, 31),
+      ReportPeriod.custom => today,
+    };
+    setState(() {
+      _reportPeriod = period;
+      _reportStart = start;
+      _reportEnd = end;
+    });
   }
 
   Query<Map<String, dynamic>> _reportSalesQuery() {
@@ -2605,7 +2611,7 @@ class _PilotHomeState extends State<PilotHome> {
                       selected: _reportPeriod == period,
                       onSelected: (selected) {
                         if (selected) {
-                          setState(() => _reportPeriod = period);
+                          _selectReportPeriod(period);
                         }
                       },
                     ),
