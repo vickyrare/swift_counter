@@ -2463,8 +2463,16 @@ class _PilotHomeState extends State<PilotHome> {
                         child: Icon(Icons.receipt_long_outlined),
                       ),
                       title: Text(receipt.number),
-                      subtitle: Text(
-                        '${receipt.paymentMethod} · ${receipt.syncState}',
+                      subtitle: Column(
+                        crossAxisAlignment: CrossAxisAlignment.start,
+                        mainAxisSize: MainAxisSize.min,
+                        children: [
+                          Text(_receiptTimestamp(receipt.createdAt)),
+                          const SizedBox(height: 2),
+                          Text(
+                            '${receipt.paymentMethod} · ${receipt.syncState}',
+                          ),
+                        ],
                       ),
                       trailing: Row(
                         mainAxisSize: MainAxisSize.min,
