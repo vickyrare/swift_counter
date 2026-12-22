@@ -29,21 +29,26 @@ class SwiftCounterApp extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) {
-    const primary = Color(0xFF3149B9);
+    const primary = Color(0xFF2563EB);
+    const accent = Color(0xFFEA580C);
     final colorScheme = ColorScheme.fromSeed(
       seedColor: primary,
       brightness: Brightness.light,
-      surface: const Color(0xFFFBF9FF),
-    );
+      surface: const Color(0xFFFFFFFF),
+    ).copyWith(secondary: accent, onSecondary: Colors.white);
+    final darkColorScheme = ColorScheme.fromSeed(
+      seedColor: primary,
+      brightness: Brightness.dark,
+    ).copyWith(secondary: const Color(0xFFFB923C));
     return MaterialApp(
       title: 'SwiftCounter',
       debugShowCheckedModeBanner: false,
       theme: ThemeData(
         colorScheme: colorScheme,
-        scaffoldBackgroundColor: const Color(0xFFFBF9FF),
+        scaffoldBackgroundColor: const Color(0xFFF8FAFC),
         useMaterial3: true,
         appBarTheme: AppBarTheme(
-          backgroundColor: const Color(0xFFFBF9FF),
+          backgroundColor: const Color(0xFFF8FAFC),
           foregroundColor: colorScheme.onSurface,
           elevation: 0,
           scrolledUnderElevation: 0,
@@ -61,7 +66,7 @@ class SwiftCounterApp extends StatelessWidget {
           elevation: 0,
           margin: EdgeInsets.zero,
           shape: RoundedRectangleBorder(
-            borderRadius: BorderRadius.circular(20),
+            borderRadius: BorderRadius.circular(16),
             side: BorderSide(color: colorScheme.outlineVariant),
           ),
         ),
@@ -73,15 +78,15 @@ class SwiftCounterApp extends StatelessWidget {
             vertical: 16,
           ),
           border: OutlineInputBorder(
-            borderRadius: BorderRadius.circular(16),
+            borderRadius: BorderRadius.circular(12),
             borderSide: BorderSide.none,
           ),
           enabledBorder: OutlineInputBorder(
-            borderRadius: BorderRadius.circular(16),
+            borderRadius: BorderRadius.circular(12),
             borderSide: BorderSide(color: colorScheme.outlineVariant),
           ),
           focusedBorder: OutlineInputBorder(
-            borderRadius: BorderRadius.circular(16),
+            borderRadius: BorderRadius.circular(12),
             borderSide: BorderSide(color: colorScheme.primary, width: 2),
           ),
         ),
@@ -90,7 +95,7 @@ class SwiftCounterApp extends StatelessWidget {
             minimumSize: const Size(0, 52),
             padding: const EdgeInsets.symmetric(horizontal: 20),
             shape: RoundedRectangleBorder(
-              borderRadius: BorderRadius.circular(16),
+              borderRadius: BorderRadius.circular(12),
             ),
             textStyle: const TextStyle(fontWeight: FontWeight.w700),
           ),
@@ -100,7 +105,7 @@ class SwiftCounterApp extends StatelessWidget {
             minimumSize: const Size(0, 52),
             padding: const EdgeInsets.symmetric(horizontal: 20),
             shape: RoundedRectangleBorder(
-              borderRadius: BorderRadius.circular(16),
+              borderRadius: BorderRadius.circular(12),
             ),
             side: BorderSide(color: colorScheme.outlineVariant),
             textStyle: const TextStyle(fontWeight: FontWeight.w700),
@@ -126,7 +131,27 @@ class SwiftCounterApp extends StatelessWidget {
             ),
           ),
         ),
+        dividerTheme: DividerThemeData(color: colorScheme.outlineVariant),
       ),
+      darkTheme: ThemeData(
+        colorScheme: darkColorScheme,
+        scaffoldBackgroundColor: darkColorScheme.surface,
+        useMaterial3: true,
+        cardTheme: CardThemeData(
+          color: darkColorScheme.surfaceContainerLow,
+          surfaceTintColor: Colors.transparent,
+          elevation: 0,
+          shape: RoundedRectangleBorder(
+            borderRadius: BorderRadius.circular(16),
+            side: BorderSide(color: darkColorScheme.outlineVariant),
+          ),
+        ),
+        navigationBarTheme: NavigationBarThemeData(
+          backgroundColor: darkColorScheme.surface,
+          indicatorColor: darkColorScheme.secondaryContainer,
+        ),
+      ),
+      themeMode: ThemeMode.system,
       home: home ?? const SplashScreen(),
     );
   }
@@ -1710,11 +1735,10 @@ class _PilotHomeState extends State<PilotHome> {
             const <CatalogItem>[];
         final pages = [
           _sellPage(catalog),
-          _cartPanel(),
+          _cartPanel(showDivider: false),
           _salesPage(),
           VendorCatalogTab(businessId: widget.businessId, items: catalog),
-          _reportsPage(),
-          _settingsPage(),
+          _morePage(),
         ];
         return Scaffold(
           appBar: AppBar(
@@ -1737,29 +1761,56 @@ class _PilotHomeState extends State<PilotHome> {
             ),
             actions: [
               Semantics(
-                label: 'Connection status',
-                child: TextButton.icon(
-                  onPressed: null,
-                  icon: Icon(
-                    _online == null
-                        ? Icons.sync_outlined
+                label:
+                    'Connection status: ${_online == null
+                        ? 'checking'
                         : _online == true
-                        ? Icons.cloud_done_outlined
-                        : Icons.cloud_off_outlined,
-                    color: _online == true
-                        ? const Color(0xFF15803D)
-                        : const Color(0xFFB45309),
-                  ),
-                  label: Text(
-                    _online == null
-                        ? 'Checking'
-                        : _online == true
-                        ? 'Online'
-                        : 'Offline',
-                    style: TextStyle(
-                      color: _online == true
-                          ? const Color(0xFF15803D)
-                          : const Color(0xFFB45309),
+                        ? 'online'
+                        : 'offline'}',
+                child: ExcludeSemantics(
+                  child: Container(
+                    margin: const EdgeInsets.symmetric(vertical: 10),
+                    padding: const EdgeInsets.symmetric(
+                      horizontal: 10,
+                      vertical: 7,
+                    ),
+                    decoration: BoxDecoration(
+                      color:
+                          (_online == true
+                                  ? const Color(0xFF15803D)
+                                  : const Color(0xFFB45309))
+                              .withValues(alpha: .12),
+                      borderRadius: BorderRadius.circular(999),
+                    ),
+                    child: Row(
+                      mainAxisSize: MainAxisSize.min,
+                      children: [
+                        Icon(
+                          _online == null
+                              ? Icons.sync_outlined
+                              : _online == true
+                              ? Icons.cloud_done_outlined
+                              : Icons.cloud_off_outlined,
+                          size: 18,
+                          color: _online == true
+                              ? const Color(0xFF15803D)
+                              : const Color(0xFFB45309),
+                        ),
+                        const SizedBox(width: 6),
+                        Text(
+                          _online == null
+                              ? 'Checking'
+                              : _online == true
+                              ? 'Online'
+                              : 'Offline',
+                          style: TextStyle(
+                            color: _online == true
+                                ? const Color(0xFF15803D)
+                                : const Color(0xFFB45309),
+                            fontWeight: FontWeight.w800,
+                          ),
+                        ),
+                      ],
                     ),
                   ),
                 ),
@@ -1798,14 +1849,9 @@ class _PilotHomeState extends State<PilotHome> {
                     label: 'Catalog',
                   ),
                   NavigationDestination(
-                    icon: Icon(Icons.bar_chart_outlined),
-                    selectedIcon: Icon(Icons.bar_chart),
-                    label: 'Reports',
-                  ),
-                  NavigationDestination(
-                    icon: Icon(Icons.settings_outlined),
-                    selectedIcon: Icon(Icons.settings),
-                    label: 'Settings',
+                    icon: Icon(Icons.more_horiz_outlined),
+                    selectedIcon: Icon(Icons.more_horiz),
+                    label: 'More',
                   ),
                 ];
                 if (!useRail) return pages[_tab];
@@ -1871,14 +1917,9 @@ class _PilotHomeState extends State<PilotHome> {
                         label: 'Catalog',
                       ),
                       NavigationDestination(
-                        icon: Icon(Icons.bar_chart_outlined),
-                        selectedIcon: Icon(Icons.bar_chart),
-                        label: 'Reports',
-                      ),
-                      NavigationDestination(
-                        icon: Icon(Icons.settings_outlined),
-                        selectedIcon: Icon(Icons.settings),
-                        label: 'Settings',
+                        icon: Icon(Icons.more_horiz_outlined),
+                        selectedIcon: Icon(Icons.more_horiz),
+                        label: 'More',
                       ),
                     ],
                   ),
@@ -1950,108 +1991,135 @@ class _PilotHomeState extends State<PilotHome> {
             ),
           ),
           const SizedBox(height: 12),
-          SizedBox(
-            height: 38,
-            child: ListView.separated(
-              scrollDirection: Axis.horizontal,
-              itemCount: _categoriesFor(catalog).length,
-              separatorBuilder: (_, _) => const SizedBox(width: 8),
-              itemBuilder: (context, index) {
-                final category = _categoriesFor(catalog)[index];
-                return ChoiceChip(
-                  label: Text(category),
-                  selected: _category == category,
-                  onSelected: (_) => setState(() => _category = category),
-                );
-              },
-            ),
+          Wrap(
+            spacing: 8,
+            runSpacing: 8,
+            children: _categoriesFor(catalog)
+                .map(
+                  (category) => ChoiceChip(
+                    label: Text(category),
+                    selected: _category == category,
+                    onSelected: (_) => setState(() => _category = category),
+                  ),
+                )
+                .toList(growable: false),
           ),
           const SizedBox(height: 12),
           Expanded(
-            child: GridView.builder(
-              gridDelegate: const SliverGridDelegateWithMaxCrossAxisExtent(
-                maxCrossAxisExtent: 220,
-                mainAxisSpacing: 14,
-                crossAxisSpacing: 14,
-                childAspectRatio: .78,
-              ),
-              itemCount: visible.length,
-              itemBuilder: (context, index) {
-                final item = visible[index];
-                final quantity = _cart[item.id]?.quantity ?? 0;
-                return Card(
-                  child: InkWell(
-                    borderRadius: BorderRadius.circular(20),
-                    onTap: item.available ? () => _add(item) : null,
-                    child: Opacity(
-                      opacity: item.available ? 1 : .45,
-                      child: Padding(
-                        padding: const EdgeInsets.all(12),
-                        child: Column(
-                          crossAxisAlignment: CrossAxisAlignment.start,
-                          children: [
-                            _sellItemImage(item),
-                            const SizedBox(height: 10),
-                            Text(
-                              item.name,
-                              maxLines: 1,
-                              overflow: TextOverflow.ellipsis,
-                              style: Theme.of(context).textTheme.titleSmall
-                                  ?.copyWith(fontWeight: FontWeight.w800),
-                            ),
-                            if (item.available) ...[
-                              const SizedBox(height: 8),
-                              Row(
+            child: visible.isEmpty
+                ? Center(
+                    child: Semantics(
+                      liveRegion: true,
+                      child: Column(
+                        mainAxisSize: MainAxisSize.min,
+                        children: [
+                          Icon(
+                            Icons.inventory_2_outlined,
+                            size: 44,
+                            color: Theme.of(context).colorScheme.outline,
+                          ),
+                          const SizedBox(height: 12),
+                          Text(
+                            query.isEmpty
+                                ? 'No items in this category yet.'
+                                : 'No items match “${_searchController.text.trim()}”.',
+                            textAlign: TextAlign.center,
+                          ),
+                        ],
+                      ),
+                    ),
+                  )
+                : GridView.builder(
+                    gridDelegate:
+                        const SliverGridDelegateWithMaxCrossAxisExtent(
+                          maxCrossAxisExtent: 220,
+                          mainAxisSpacing: 14,
+                          crossAxisSpacing: 14,
+                          childAspectRatio: .76,
+                        ),
+                    itemCount: visible.length,
+                    itemBuilder: (context, index) {
+                      final item = visible[index];
+                      final quantity = _cart[item.id]?.quantity ?? 0;
+                      return Card(
+                        child: InkWell(
+                          borderRadius: BorderRadius.circular(20),
+                          onTap: item.available ? () => _add(item) : null,
+                          child: Opacity(
+                            opacity: item.available ? 1 : .45,
+                            child: Padding(
+                              padding: const EdgeInsets.all(12),
+                              child: Column(
+                                crossAxisAlignment: CrossAxisAlignment.start,
                                 children: [
-                                  IconButton.filledTonal(
-                                    tooltip: 'Remove one ${item.name}',
-                                    onPressed: quantity == 0
-                                        ? null
-                                        : () => _changeQuantity(
-                                            _cart[item.id]!,
-                                            -1,
+                                  _sellItemImage(item),
+                                  const SizedBox(height: 10),
+                                  Text(
+                                    item.name,
+                                    maxLines: 1,
+                                    overflow: TextOverflow.ellipsis,
+                                    style: Theme.of(context)
+                                        .textTheme
+                                        .titleSmall
+                                        ?.copyWith(fontWeight: FontWeight.w800),
+                                  ),
+                                  if (item.available) ...[
+                                    const SizedBox(height: 8),
+                                    Row(
+                                      children: [
+                                        IconButton.filledTonal(
+                                          tooltip: 'Remove one ${item.name}',
+                                          onPressed: quantity == 0
+                                              ? null
+                                              : () => _changeQuantity(
+                                                  _cart[item.id]!,
+                                                  -1,
+                                                ),
+                                          icon: const Icon(Icons.remove),
+                                        ),
+                                        Expanded(
+                                          child: Text(
+                                            quantity == 0
+                                                ? 'Add item'
+                                                : '$quantity in cart',
+                                            textAlign: TextAlign.center,
+                                            style: const TextStyle(
+                                              fontWeight: FontWeight.w700,
+                                            ),
                                           ),
-                                    icon: const Icon(Icons.remove),
-                                  ),
-                                  Expanded(
-                                    child: Text(
-                                      quantity == 0
-                                          ? 'Add item'
-                                          : '$quantity in cart',
-                                      textAlign: TextAlign.center,
-                                      style: const TextStyle(
-                                        fontWeight: FontWeight.w700,
-                                      ),
+                                        ),
+                                        IconButton.filled(
+                                          tooltip: 'Add one ${item.name}',
+                                          onPressed: () => _add(item),
+                                          icon: const Icon(Icons.add),
+                                        ),
+                                      ],
                                     ),
-                                  ),
-                                  IconButton.filled(
-                                    tooltip: 'Add one ${item.name}',
-                                    onPressed: () => _add(item),
-                                    icon: const Icon(Icons.add),
+                                  ],
+                                  const Spacer(),
+                                  Text(
+                                    item.available
+                                        ? money(item.price)
+                                        : 'Unavailable',
+                                    style: TextStyle(
+                                      color: item.available
+                                          ? Theme.of(
+                                              context,
+                                            ).colorScheme.primary
+                                          : Theme.of(
+                                              context,
+                                            ).colorScheme.onSurfaceVariant,
+                                      fontWeight: FontWeight.w700,
+                                    ),
                                   ),
                                 ],
                               ),
-                            ],
-                            const Spacer(),
-                            Text(
-                              item.available
-                                  ? money(item.price)
-                                  : 'Unavailable',
-                              style: TextStyle(
-                                color: item.available
-                                    ? const Color(0xFF2563EB)
-                                    : Colors.black54,
-                                fontWeight: FontWeight.w700,
-                              ),
                             ),
-                          ],
+                          ),
                         ),
-                      ),
-                    ),
+                      );
+                    },
                   ),
-                );
-              },
-            ),
           ),
         ],
       ),
@@ -2061,14 +2129,17 @@ class _PilotHomeState extends State<PilotHome> {
   Widget _sellItemImage(CatalogItem item) {
     final imageUrl = item.thumbnailUrl ?? item.imageUrl;
     Widget fallback() => Container(
-      height: 72,
+      height: 96,
       width: double.infinity,
       decoration: BoxDecoration(
-        color: const Color(0xFFE0E7FF),
+        color: Theme.of(context).colorScheme.primaryContainer,
         borderRadius: BorderRadius.circular(10),
       ),
       alignment: Alignment.center,
-      child: Icon(item.icon, color: const Color(0xFF3730A3)),
+      child: Icon(
+        item.icon,
+        color: Theme.of(context).colorScheme.onPrimaryContainer,
+      ),
     );
     if (imageUrl == null || imageUrl.isEmpty) {
       return fallback();
@@ -2077,7 +2148,7 @@ class _PilotHomeState extends State<PilotHome> {
       borderRadius: BorderRadius.circular(10),
       child: CachedNetworkImage(
         imageUrl: imageUrl,
-        height: 72,
+        height: 96,
         width: double.infinity,
         fit: BoxFit.cover,
         memCacheWidth: 360,
@@ -2119,12 +2190,17 @@ class _PilotHomeState extends State<PilotHome> {
   Widget _cartPanel({
     VoidCallback? rebuildSheet,
     VoidCallback? closeCart,
+    bool showDivider = true,
   }) => Container(
     decoration: BoxDecoration(
       color: Theme.of(context).colorScheme.surface,
-      border: Border(
-        left: BorderSide(color: Theme.of(context).colorScheme.outlineVariant),
-      ),
+      border: showDivider
+          ? Border(
+              left: BorderSide(
+                color: Theme.of(context).colorScheme.outlineVariant,
+              ),
+            )
+          : null,
     ),
     padding: const EdgeInsets.all(20),
     child: Column(
@@ -2551,6 +2627,68 @@ class _PilotHomeState extends State<PilotHome> {
       },
     );
   }
+
+  void _openMoreScreen(String title, Widget child) {
+    Navigator.of(context).push(
+      MaterialPageRoute<void>(
+        builder: (context) => Scaffold(
+          appBar: AppBar(title: Text(title)),
+          body: SafeArea(child: child),
+        ),
+      ),
+    );
+  }
+
+  Widget _morePage() => ListView(
+    padding: const EdgeInsets.all(20),
+    children: [
+      Text(
+        'More',
+        style: Theme.of(
+          context,
+        ).textTheme.headlineSmall?.copyWith(fontWeight: FontWeight.w800),
+      ),
+      const SizedBox(height: 6),
+      Text(
+        'Review sales performance and manage how this counter operates.',
+        style: Theme.of(context).textTheme.bodyMedium?.copyWith(
+          color: Theme.of(context).colorScheme.onSurfaceVariant,
+        ),
+      ),
+      const SizedBox(height: 24),
+      Card(
+        clipBehavior: Clip.antiAlias,
+        child: ListTile(
+          contentPadding: const EdgeInsets.all(16),
+          leading: CircleAvatar(
+            backgroundColor: Theme.of(context).colorScheme.secondaryContainer,
+            foregroundColor: Theme.of(context).colorScheme.onSecondaryContainer,
+            child: const Icon(Icons.bar_chart_outlined),
+          ),
+          title: const Text('Reports'),
+          subtitle: const Text('Search receipts and review sales by date.'),
+          trailing: const Icon(Icons.chevron_right),
+          onTap: () => _openMoreScreen('Reports', _reportsPage()),
+        ),
+      ),
+      const SizedBox(height: 12),
+      Card(
+        clipBehavior: Clip.antiAlias,
+        child: ListTile(
+          contentPadding: const EdgeInsets.all(16),
+          leading: CircleAvatar(
+            backgroundColor: Theme.of(context).colorScheme.primaryContainer,
+            foregroundColor: Theme.of(context).colorScheme.onPrimaryContainer,
+            child: const Icon(Icons.settings_outlined),
+          ),
+          title: const Text('Settings'),
+          subtitle: const Text('Configure printer and counter preferences.'),
+          trailing: const Icon(Icons.chevron_right),
+          onTap: () => _openMoreScreen('Settings', _settingsPage()),
+        ),
+      ),
+    ],
+  );
 
   Widget _settingsPage() => ListView(
     padding: const EdgeInsets.all(20),
