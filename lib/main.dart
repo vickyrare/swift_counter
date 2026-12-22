@@ -2604,242 +2604,260 @@ class _PilotHomeState extends State<PilotHome> {
       ReportPeriod.yearly => 'Yearly',
       ReportPeriod.custom => 'Custom',
     };
-    return StreamBuilder<QuerySnapshot<Map<String, dynamic>>>(
-      stream: _reportSalesQuery().snapshots(),
-      builder: (context, snapshot) {
-        final receipts =
-            snapshot.data?.docs
-                .map(SaleReceipt.fromDocument)
-                .toList(growable: false) ??
-            const <SaleReceipt>[];
-        final total = receipts.fold<int>(
-          0,
-          (runningTotal, receipt) => runningTotal + receipt.total,
-        );
-        final searching = _receiptSearchController.text.trim().isNotEmpty;
-        return ListView(
-          padding: const EdgeInsets.all(20),
-          children: [
-            Text(
-              'Reports',
-              style: Theme.of(
-                context,
-              ).textTheme.headlineSmall?.copyWith(fontWeight: FontWeight.w800),
-            ),
-            const SizedBox(height: 6),
-            Text(
-              searching
-                  ? 'Receipt search across all dates'
-                  : 'Sales from ${_reportRangeLabel()}',
-              style: TextStyle(
-                color: Theme.of(context).colorScheme.onSurfaceVariant,
-              ),
-            ),
-            const SizedBox(height: 16),
-            TextField(
-              controller: _receiptSearchController,
-              textCapitalization: TextCapitalization.characters,
-              onChanged: (_) => setState(() {}),
-              decoration: InputDecoration(
-                prefixIcon: const Icon(Icons.search),
-                hintText: 'Search exact receipt number',
-                suffixIcon: searching
-                    ? IconButton(
-                        tooltip: 'Clear receipt search',
-                        onPressed: () {
-                          _receiptSearchController.clear();
-                          setState(() {});
-                        },
-                        icon: const Icon(Icons.clear),
-                      )
-                    : null,
-              ),
-            ),
-            const SizedBox(height: 16),
-            Wrap(
-              spacing: 8,
-              runSpacing: 8,
-              children: ReportPeriod.values
-                  .map(
-                    (period) => ChoiceChip(
-                      label: Text(label(period)),
-                      selected: _reportPeriod == period,
-                      onSelected: (selected) {
-                        if (selected) {
-                          _selectReportPeriod(period);
-                        }
-                      },
-                    ),
-                  )
-                  .toList(growable: false),
-            ),
-            const SizedBox(height: 12),
-            Semantics(
-              label:
-                  'Selected ${label(_reportPeriod).toLowerCase()} report range: ${_reportRangeLabel()}',
-              child: Container(
-                width: double.infinity,
-                padding: const EdgeInsets.all(14),
-                decoration: BoxDecoration(
-                  color: Theme.of(context).colorScheme.secondaryContainer,
-                  borderRadius: BorderRadius.circular(12),
-                ),
-                child: Row(
-                  children: [
-                    Icon(
-                      Icons.date_range_outlined,
-                      color: Theme.of(context).colorScheme.onSecondaryContainer,
-                    ),
-                    const SizedBox(width: 10),
-                    Expanded(
-                      child: ExcludeSemantics(
-                        child: Column(
-                          crossAxisAlignment: CrossAxisAlignment.start,
-                          mainAxisSize: MainAxisSize.min,
-                          children: [
-                            Text(
-                              '${label(_reportPeriod)} range',
-                              style: Theme.of(context).textTheme.labelLarge
-                                  ?.copyWith(
-                                    color: Theme.of(
-                                      context,
-                                    ).colorScheme.onSecondaryContainer,
-                                  ),
-                            ),
-                            const SizedBox(height: 2),
-                            Text(
-                              _reportRangeLabel(),
-                              style: Theme.of(context).textTheme.titleMedium
-                                  ?.copyWith(
-                                    color: Theme.of(
-                                      context,
-                                    ).colorScheme.onSecondaryContainer,
-                                    fontWeight: FontWeight.w800,
-                                  ),
-                            ),
-                          ],
-                        ),
-                      ),
-                    ),
-                  ],
-                ),
-              ),
-            ),
-            if (_reportPeriod == ReportPeriod.custom) ...[
-              const SizedBox(height: 12),
-              Row(
+    return StatefulBuilder(
+      builder: (context, refreshReports) =>
+          StreamBuilder<QuerySnapshot<Map<String, dynamic>>>(
+            stream: _reportSalesQuery().snapshots(),
+            builder: (context, snapshot) {
+              final receipts =
+                  snapshot.data?.docs
+                      .map(SaleReceipt.fromDocument)
+                      .toList(growable: false) ??
+                  const <SaleReceipt>[];
+              final total = receipts.fold<int>(
+                0,
+                (runningTotal, receipt) => runningTotal + receipt.total,
+              );
+              final searching = _receiptSearchController.text.trim().isNotEmpty;
+              return ListView(
+                padding: const EdgeInsets.all(20),
                 children: [
-                  Expanded(
-                    child: OutlinedButton.icon(
-                      onPressed: () => _pickReportDate(start: true),
-                      icon: const Icon(Icons.calendar_today_outlined),
-                      label: Text(
-                        'Start ${_reportRangeLabel().split(' – ').first}',
-                      ),
+                  Text(
+                    'Reports',
+                    style: Theme.of(context).textTheme.headlineSmall?.copyWith(
+                      fontWeight: FontWeight.w800,
                     ),
                   ),
-                  const SizedBox(width: 8),
-                  Expanded(
-                    child: OutlinedButton.icon(
-                      onPressed: () => _pickReportDate(start: false),
-                      icon: const Icon(Icons.event_outlined),
-                      label: Text(
-                        'End ${_reportRangeLabel().split(' – ').last}',
-                      ),
+                  const SizedBox(height: 6),
+                  Text(
+                    searching
+                        ? 'Receipt search across all dates'
+                        : 'Sales from ${_reportRangeLabel()}',
+                    style: TextStyle(
+                      color: Theme.of(context).colorScheme.onSurfaceVariant,
                     ),
                   ),
-                ],
-              ),
-            ],
-            const SizedBox(height: 16),
-            Card(
-              child: Padding(
-                padding: const EdgeInsets.all(16),
-                child: Row(
-                  children: [
-                    Expanded(
-                      child: Column(
-                        crossAxisAlignment: CrossAxisAlignment.start,
+                  const SizedBox(height: 16),
+                  TextField(
+                    controller: _receiptSearchController,
+                    textCapitalization: TextCapitalization.characters,
+                    onChanged: (_) => refreshReports(() {}),
+                    decoration: InputDecoration(
+                      prefixIcon: const Icon(Icons.search),
+                      hintText: 'Search exact receipt number',
+                      suffixIcon: searching
+                          ? IconButton(
+                              tooltip: 'Clear receipt search',
+                              onPressed: () {
+                                _receiptSearchController.clear();
+                                refreshReports(() {});
+                              },
+                              icon: const Icon(Icons.clear),
+                            )
+                          : null,
+                    ),
+                  ),
+                  const SizedBox(height: 16),
+                  Wrap(
+                    spacing: 8,
+                    runSpacing: 8,
+                    children: ReportPeriod.values
+                        .map(
+                          (period) => ChoiceChip(
+                            label: Text(label(period)),
+                            selected: _reportPeriod == period,
+                            onSelected: (selected) {
+                              if (selected) {
+                                _selectReportPeriod(period);
+                                refreshReports(() {});
+                              }
+                            },
+                          ),
+                        )
+                        .toList(growable: false),
+                  ),
+                  const SizedBox(height: 12),
+                  Semantics(
+                    label:
+                        'Selected ${label(_reportPeriod).toLowerCase()} report range: ${_reportRangeLabel()}',
+                    child: Container(
+                      width: double.infinity,
+                      padding: const EdgeInsets.all(14),
+                      decoration: BoxDecoration(
+                        color: Theme.of(context).colorScheme.secondaryContainer,
+                        borderRadius: BorderRadius.circular(12),
+                      ),
+                      child: Row(
                         children: [
-                          const Text('Sales total'),
-                          const SizedBox(height: 4),
-                          Text(
-                            money(total),
-                            style: Theme.of(context).textTheme.headlineSmall
-                                ?.copyWith(fontWeight: FontWeight.w800),
+                          Icon(
+                            Icons.date_range_outlined,
+                            color: Theme.of(
+                              context,
+                            ).colorScheme.onSecondaryContainer,
+                          ),
+                          const SizedBox(width: 10),
+                          Expanded(
+                            child: ExcludeSemantics(
+                              child: Column(
+                                crossAxisAlignment: CrossAxisAlignment.start,
+                                mainAxisSize: MainAxisSize.min,
+                                children: [
+                                  Text(
+                                    '${label(_reportPeriod)} range',
+                                    style: Theme.of(context)
+                                        .textTheme
+                                        .labelLarge
+                                        ?.copyWith(
+                                          color: Theme.of(
+                                            context,
+                                          ).colorScheme.onSecondaryContainer,
+                                        ),
+                                  ),
+                                  const SizedBox(height: 2),
+                                  Text(
+                                    _reportRangeLabel(),
+                                    style: Theme.of(context)
+                                        .textTheme
+                                        .titleMedium
+                                        ?.copyWith(
+                                          color: Theme.of(
+                                            context,
+                                          ).colorScheme.onSecondaryContainer,
+                                          fontWeight: FontWeight.w800,
+                                        ),
+                                  ),
+                                ],
+                              ),
+                            ),
                           ),
                         ],
                       ),
                     ),
-                    Container(
-                      width: 1,
-                      height: 46,
-                      color: Theme.of(context).colorScheme.outlineVariant,
-                    ),
-                    const SizedBox(width: 20),
-                    Column(
-                      crossAxisAlignment: CrossAxisAlignment.end,
+                  ),
+                  if (_reportPeriod == ReportPeriod.custom) ...[
+                    const SizedBox(height: 12),
+                    Row(
                       children: [
-                        const Text('Receipts'),
-                        const SizedBox(height: 4),
-                        Text(
-                          '${receipts.length}',
-                          style: Theme.of(context).textTheme.headlineSmall
-                              ?.copyWith(fontWeight: FontWeight.w800),
+                        Expanded(
+                          child: OutlinedButton.icon(
+                            onPressed: () async {
+                              await _pickReportDate(start: true);
+                              refreshReports(() {});
+                            },
+                            icon: const Icon(Icons.calendar_today_outlined),
+                            label: Text(
+                              'Start ${_reportRangeLabel().split(' – ').first}',
+                            ),
+                          ),
+                        ),
+                        const SizedBox(width: 8),
+                        Expanded(
+                          child: OutlinedButton.icon(
+                            onPressed: () async {
+                              await _pickReportDate(start: false);
+                              refreshReports(() {});
+                            },
+                            icon: const Icon(Icons.event_outlined),
+                            label: Text(
+                              'End ${_reportRangeLabel().split(' – ').last}',
+                            ),
+                          ),
                         ),
                       ],
                     ),
                   ],
-                ),
-              ),
-            ),
-            const SizedBox(height: 16),
-            if (snapshot.hasError)
-              const Center(child: Text('Unable to load this report.'))
-            else if (!snapshot.hasData)
-              const Padding(
-                padding: EdgeInsets.only(top: 40),
-                child: Center(child: CircularProgressIndicator()),
-              )
-            else if (receipts.isEmpty)
-              Padding(
-                padding: const EdgeInsets.only(top: 40),
-                child: Center(
-                  child: Text(
-                    searching
-                        ? 'No receipt matches that reference.'
-                        : 'No completed sales in this period.',
-                  ),
-                ),
-              )
-            else ...[
-              Text(
-                searching ? 'Matching receipt' : 'Receipts',
-                style: Theme.of(
-                  context,
-                ).textTheme.titleMedium?.copyWith(fontWeight: FontWeight.w800),
-              ),
-              const SizedBox(height: 8),
-              ...receipts.map(
-                (receipt) => Card(
-                  child: ListTile(
-                    onTap: () => _showReceipt(receipt),
-                    leading: const Icon(Icons.receipt_long_outlined),
-                    title: Text(receipt.number),
-                    subtitle: Text(
-                      '${_receiptTimestamp(receipt.createdAt)} · ${receipt.paymentMethod}',
+                  const SizedBox(height: 16),
+                  Card(
+                    child: Padding(
+                      padding: const EdgeInsets.all(16),
+                      child: Row(
+                        children: [
+                          Expanded(
+                            child: Column(
+                              crossAxisAlignment: CrossAxisAlignment.start,
+                              children: [
+                                const Text('Sales total'),
+                                const SizedBox(height: 4),
+                                Text(
+                                  money(total),
+                                  style: Theme.of(context)
+                                      .textTheme
+                                      .headlineSmall
+                                      ?.copyWith(fontWeight: FontWeight.w800),
+                                ),
+                              ],
+                            ),
+                          ),
+                          Container(
+                            width: 1,
+                            height: 46,
+                            color: Theme.of(context).colorScheme.outlineVariant,
+                          ),
+                          const SizedBox(width: 20),
+                          Column(
+                            crossAxisAlignment: CrossAxisAlignment.end,
+                            children: [
+                              const Text('Receipts'),
+                              const SizedBox(height: 4),
+                              Text(
+                                '${receipts.length}',
+                                style: Theme.of(context).textTheme.headlineSmall
+                                    ?.copyWith(fontWeight: FontWeight.w800),
+                              ),
+                            ],
+                          ),
+                        ],
+                      ),
                     ),
-                    trailing: Text(
-                      money(receipt.total),
-                      style: const TextStyle(fontWeight: FontWeight.w700),
-                    ),
                   ),
-                ),
-              ),
-            ],
-          ],
-        );
-      },
+                  const SizedBox(height: 16),
+                  if (snapshot.hasError)
+                    const Center(child: Text('Unable to load this report.'))
+                  else if (!snapshot.hasData)
+                    const Padding(
+                      padding: EdgeInsets.only(top: 40),
+                      child: Center(child: CircularProgressIndicator()),
+                    )
+                  else if (receipts.isEmpty)
+                    Padding(
+                      padding: const EdgeInsets.only(top: 40),
+                      child: Center(
+                        child: Text(
+                          searching
+                              ? 'No receipt matches that reference.'
+                              : 'No completed sales in this period.',
+                        ),
+                      ),
+                    )
+                  else ...[
+                    Text(
+                      searching ? 'Matching receipt' : 'Receipts',
+                      style: Theme.of(context).textTheme.titleMedium?.copyWith(
+                        fontWeight: FontWeight.w800,
+                      ),
+                    ),
+                    const SizedBox(height: 8),
+                    ...receipts.map(
+                      (receipt) => Card(
+                        child: ListTile(
+                          onTap: () => _showReceipt(receipt),
+                          leading: const Icon(Icons.receipt_long_outlined),
+                          title: Text(receipt.number),
+                          subtitle: Text(
+                            '${_receiptTimestamp(receipt.createdAt)} · ${receipt.paymentMethod}',
+                          ),
+                          trailing: Text(
+                            money(receipt.total),
+                            style: const TextStyle(fontWeight: FontWeight.w700),
+                          ),
+                        ),
+                      ),
+                    ),
+                  ],
+                ],
+              );
+            },
+          ),
     );
   }
 
