@@ -20,16 +20,18 @@ import 'package:shared_preferences/shared_preferences.dart';
 Future<void> main() async {
   WidgetsFlutterBinding.ensureInitialized();
   await Firebase.initializeApp();
-  runApp(const SwiftCounterApp());
+  runApp(SwiftCounterApp());
 }
 
 class SwiftCounterApp extends StatefulWidget {
-  const SwiftCounterApp({super.key, this.home});
+  SwiftCounterApp({Key? key, this.home}) : super(key: key ?? _appKey);
+
+  static final _appKey = GlobalKey<_SwiftCounterAppState>();
 
   final Widget? home;
 
-  static Future<void> setThemeMode(BuildContext context, ThemeMode mode) {
-    final state = context.findAncestorStateOfType<_SwiftCounterAppState>();
+  static Future<void> setThemeMode(ThemeMode mode) {
+    final state = _appKey.currentState;
     if (state == null) return Future<void>.value();
     return state.setThemeMode(mode);
   }
@@ -192,6 +194,7 @@ class _SwiftCounterAppState extends State<SwiftCounterApp> {
         ),
       ),
       themeMode: _themeMode,
+      themeAnimationDuration: Duration.zero,
       home: widget.home ?? const SplashScreen(),
     );
   }
@@ -2840,12 +2843,12 @@ class _PilotHomeState extends State<PilotHome> {
     );
   }
 
-  void _openMoreScreen(String title, Widget child) {
+  void _openMoreScreen(String title, WidgetBuilder pageBuilder) {
     Navigator.of(context).push(
       MaterialPageRoute<void>(
         builder: (context) => Scaffold(
           appBar: AppBar(title: Text(title)),
-          body: SafeArea(child: child),
+          body: SafeArea(child: pageBuilder(context)),
         ),
       ),
     );
@@ -2880,7 +2883,7 @@ class _PilotHomeState extends State<PilotHome> {
           title: const Text('Reports'),
           subtitle: const Text('Search receipts and review sales by date.'),
           trailing: const Icon(Icons.chevron_right),
-          onTap: () => _openMoreScreen('Reports', _reportsPage()),
+          onTap: () => _openMoreScreen('Reports', (_) => _reportsPage()),
         ),
       ),
       const SizedBox(height: 12),
@@ -2896,13 +2899,14 @@ class _PilotHomeState extends State<PilotHome> {
           title: const Text('Settings'),
           subtitle: const Text('Configure printer and counter preferences.'),
           trailing: const Icon(Icons.chevron_right),
-          onTap: () => _openMoreScreen('Settings', _settingsPage()),
+          onTap: () =>
+              _openMoreScreen('Settings', (context) => _settingsPage(context)),
         ),
       ),
     ],
   );
 
-  Widget _settingsPage() {
+  Widget _settingsPage(BuildContext context) {
     final isDark = Theme.of(context).brightness == Brightness.dark;
     return ListView(
       padding: const EdgeInsets.all(20),
@@ -2930,7 +2934,6 @@ class _PilotHomeState extends State<PilotHome> {
           value: isDark,
           onChanged: (enabled) {
             SwiftCounterApp.setThemeMode(
-              context,
               enabled ? ThemeMode.dark : ThemeMode.light,
             );
           },

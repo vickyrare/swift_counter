@@ -1,15 +1,44 @@
 import 'package:flutter/material.dart';
 import 'package:flutter_test/flutter_test.dart';
+import 'package:shared_preferences/shared_preferences.dart';
 import 'package:swift_counter/main.dart';
 
 void main() {
   testWidgets('renders an injected app screen', (tester) async {
     await tester.pumpWidget(
-      const SwiftCounterApp(
+      SwiftCounterApp(
         home: Scaffold(body: Center(child: Text('SwiftCounter test screen'))),
       ),
     );
 
     expect(find.text('SwiftCounter test screen'), findsOneWidget);
+  });
+
+  testWidgets('changes theme immediately from a descendant context', (
+    tester,
+  ) async {
+    SharedPreferences.setMockInitialValues({});
+    await tester.pumpWidget(
+      SwiftCounterApp(
+        home: Scaffold(
+          body: Builder(
+            builder: (context) => FilledButton(
+              key: const ValueKey('toggle-theme'),
+              onPressed: () => SwiftCounterApp.setThemeMode(ThemeMode.dark),
+              child: Text(Theme.of(context).brightness.name),
+            ),
+          ),
+        ),
+      ),
+    );
+
+    expect(find.text('light'), findsOneWidget);
+    await tester.tap(find.byKey(const ValueKey('toggle-theme')));
+    await tester.pump();
+    expect(
+      tester.widget<MaterialApp>(find.byType(MaterialApp)).themeMode,
+      ThemeMode.dark,
+    );
+    expect(find.text('dark'), findsOneWidget);
   });
 }
