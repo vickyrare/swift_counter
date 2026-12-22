@@ -1423,7 +1423,10 @@ class _PilotHomeState extends State<PilotHome> {
         ),
         actions: [
           TextButton(
-            onPressed: () => Navigator.pop(context),
+            onPressed: () {
+              Navigator.pop(context);
+              setState(() => _tab = 0);
+            },
             child: const Text('New sale'),
           ),
           FilledButton(
