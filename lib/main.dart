@@ -2178,7 +2178,7 @@ class _PilotHomeState extends State<PilotHome> {
                       maxCrossAxisExtent: compact ? 180 : 220,
                       mainAxisSpacing: compact ? 8 : 14,
                       crossAxisSpacing: compact ? 8 : 14,
-                      childAspectRatio: compact ? 1.1 : .76,
+                      childAspectRatio: compact ? .88 : .76,
                     ),
                     itemCount: visible.length,
                     itemBuilder: (context, index) {
@@ -2223,8 +2223,12 @@ class _PilotHomeState extends State<PilotHome> {
                                         Expanded(
                                           child: Text(
                                             quantity == 0
-                                                ? 'Add item'
-                                                : '$quantity in cart',
+                                                ? (compact ? 'Add' : 'Add item')
+                                                : (compact
+                                                      ? '$quantity'
+                                                      : '$quantity in cart'),
+                                            maxLines: 1,
+                                            overflow: TextOverflow.ellipsis,
                                             textAlign: TextAlign.center,
                                             style: const TextStyle(
                                               fontWeight: FontWeight.w700,
