@@ -1381,7 +1381,17 @@ class _PilotHomeState extends State<PilotHome> {
         reference.collection('audit').doc('1'),
         _saleAuditDocument(action: 'created', sale: receipt, revision: 1),
       );
-      await batch.commit();
+      final commit = batch.commit();
+      if (_online == true) {
+        await commit;
+      } else {
+        unawaited(
+          commit.catchError((Object error, StackTrace stackTrace) {
+            debugPrint('Queued sale ${receipt.number} failed: $error');
+            debugPrintStack(stackTrace: stackTrace);
+          }),
+        );
+      }
     } on FirebaseException catch (error) {
       if (mounted) {
         ScaffoldMessenger.of(context).showSnackBar(
