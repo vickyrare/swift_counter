@@ -392,7 +392,9 @@ class BusinessLoadError extends StatelessWidget {
                     Text(
                       message,
                       textAlign: TextAlign.center,
-                      style: const TextStyle(color: Colors.black54),
+                      style: TextStyle(
+                        color: Theme.of(context).colorScheme.onSurfaceVariant,
+                      ),
                     ),
                     const SizedBox(height: 20),
                     OutlinedButton.icon(
@@ -1395,9 +1397,9 @@ class _PilotHomeState extends State<PilotHome> {
     showDialog<void>(
       context: context,
       builder: (context) => AlertDialog(
-        icon: const Icon(
+        icon: Icon(
           Icons.check_circle_rounded,
-          color: Color(0xFF15803D),
+          color: Theme.of(context).colorScheme.primary,
           size: 48,
         ),
         title: const Text('Sale complete'),
@@ -1619,7 +1621,9 @@ class _PilotHomeState extends State<PilotHome> {
             const SizedBox(height: 4),
             Text(
               _receiptTimestamp(receipt.createdAt),
-              style: const TextStyle(color: Colors.black54),
+              style: TextStyle(
+                color: Theme.of(context).colorScheme.onSurfaceVariant,
+              ),
             ),
             const Divider(height: 28),
             ...receipt.lines.map(
@@ -1792,6 +1796,13 @@ class _PilotHomeState extends State<PilotHome> {
         final catalog =
             snapshot.data?.docs.map(CatalogItem.fromDocument).toList() ??
             const <CatalogItem>[];
+        final colorScheme = Theme.of(context).colorScheme;
+        final statusBackground = _online == false
+            ? colorScheme.errorContainer
+            : colorScheme.primaryContainer;
+        final statusForeground = _online == false
+            ? colorScheme.onErrorContainer
+            : colorScheme.onPrimaryContainer;
         final pages = [
           _sellPage(catalog),
           _cartPanel(showDivider: false),
@@ -1836,11 +1847,7 @@ class _PilotHomeState extends State<PilotHome> {
                       vertical: 7,
                     ),
                     decoration: BoxDecoration(
-                      color:
-                          (_online == true
-                                  ? const Color(0xFF15803D)
-                                  : const Color(0xFFB45309))
-                              .withValues(alpha: .12),
+                      color: statusBackground,
                       borderRadius: BorderRadius.circular(999),
                     ),
                     child: Row(
@@ -1853,9 +1860,7 @@ class _PilotHomeState extends State<PilotHome> {
                               ? Icons.cloud_done_outlined
                               : Icons.cloud_off_outlined,
                           size: 18,
-                          color: _online == true
-                              ? const Color(0xFF15803D)
-                              : const Color(0xFFB45309),
+                          color: statusForeground,
                         ),
                         if (!compactLandscape) ...[
                           const SizedBox(width: 6),
@@ -1866,9 +1871,7 @@ class _PilotHomeState extends State<PilotHome> {
                                 ? 'Online'
                                 : 'Offline',
                             style: TextStyle(
-                              color: _online == true
-                                  ? const Color(0xFF15803D)
-                                  : const Color(0xFFB45309),
+                              color: statusForeground,
                               fontWeight: FontWeight.w800,
                             ),
                           ),
@@ -2330,7 +2333,7 @@ class _PilotHomeState extends State<PilotHome> {
         if (_editingSale)
           Text(
             'Editing $_editingReceiptNumber. Add items from Sell, then save.',
-            style: const TextStyle(color: Color(0xFF1D4ED8)),
+            style: TextStyle(color: Theme.of(context).colorScheme.primary),
           ),
         const SizedBox(height: 16),
         Expanded(
@@ -2354,7 +2357,11 @@ class _PilotHomeState extends State<PilotHome> {
                               ),
                               Text(
                                 money(line.item.price),
-                                style: const TextStyle(color: Colors.black54),
+                                style: TextStyle(
+                                  color: Theme.of(
+                                    context,
+                                  ).colorScheme.onSurfaceVariant,
+                                ),
                               ),
                             ],
                           ),
@@ -2727,7 +2734,11 @@ class _PilotHomeState extends State<PilotHome> {
                         ],
                       ),
                     ),
-                    Container(width: 1, height: 46, color: Colors.black12),
+                    Container(
+                      width: 1,
+                      height: 46,
+                      color: Theme.of(context).colorScheme.outlineVariant,
+                    ),
                     const SizedBox(width: 20),
                     Column(
                       crossAxisAlignment: CrossAxisAlignment.end,
@@ -2919,17 +2930,20 @@ class _PilotHomeState extends State<PilotHome> {
         const SizedBox(height: 44),
         const Divider(),
         const SizedBox(height: 16),
-        const Center(
+        Center(
           child: Column(
             children: [
-              Text(
+              const Text(
                 'SwiftCounter',
                 style: TextStyle(fontWeight: FontWeight.w700),
               ),
-              SizedBox(height: 4),
+              const SizedBox(height: 4),
               Text(
                 'A Cistem Code project',
-                style: TextStyle(color: Colors.black54, fontSize: 12),
+                style: TextStyle(
+                  color: Theme.of(context).colorScheme.onSurfaceVariant,
+                  fontSize: 12,
+                ),
               ),
             ],
           ),
@@ -3684,7 +3698,9 @@ class _ItemEditorScreenState extends State<ItemEditorScreen> {
                   width: 160,
                   height: 120,
                   decoration: BoxDecoration(
-                    color: const Color(0xFFEFF6FF),
+                    color: Theme.of(
+                      context,
+                    ).colorScheme.surfaceContainerHighest,
                     borderRadius: BorderRadius.circular(16),
                   ),
                   clipBehavior: Clip.antiAlias,
