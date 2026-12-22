@@ -1730,6 +1730,9 @@ class _PilotHomeState extends State<PilotHome> {
           .orderBy('name')
           .snapshots(),
       builder: (context, snapshot) {
+        final screen = MediaQuery.sizeOf(context);
+        final compactLandscape =
+            screen.width > screen.height && screen.height < 720;
         final catalog =
             snapshot.data?.docs.map(CatalogItem.fromDocument).toList() ??
             const <CatalogItem>[];
@@ -1742,6 +1745,7 @@ class _PilotHomeState extends State<PilotHome> {
         ];
         return Scaffold(
           appBar: AppBar(
+            toolbarHeight: compactLandscape ? 64 : 80,
             titleSpacing: 20,
             title: Column(
               crossAxisAlignment: CrossAxisAlignment.start,
@@ -1750,13 +1754,14 @@ class _PilotHomeState extends State<PilotHome> {
                   'SwiftCounter',
                   style: TextStyle(fontWeight: FontWeight.w800),
                 ),
-                Text(
-                  widget.businessName,
-                  style: const TextStyle(
-                    fontSize: 12,
-                    fontWeight: FontWeight.normal,
+                if (!compactLandscape)
+                  Text(
+                    widget.businessName,
+                    style: const TextStyle(
+                      fontSize: 12,
+                      fontWeight: FontWeight.normal,
+                    ),
                   ),
-                ),
               ],
             ),
             actions: [
@@ -1796,20 +1801,22 @@ class _PilotHomeState extends State<PilotHome> {
                               ? const Color(0xFF15803D)
                               : const Color(0xFFB45309),
                         ),
-                        const SizedBox(width: 6),
-                        Text(
-                          _online == null
-                              ? 'Checking'
-                              : _online == true
-                              ? 'Online'
-                              : 'Offline',
-                          style: TextStyle(
-                            color: _online == true
-                                ? const Color(0xFF15803D)
-                                : const Color(0xFFB45309),
-                            fontWeight: FontWeight.w800,
+                        if (!compactLandscape) ...[
+                          const SizedBox(width: 6),
+                          Text(
+                            _online == null
+                                ? 'Checking'
+                                : _online == true
+                                ? 'Online'
+                                : 'Offline',
+                            style: TextStyle(
+                              color: _online == true
+                                  ? const Color(0xFF15803D)
+                                  : const Color(0xFFB45309),
+                              fontWeight: FontWeight.w800,
+                            ),
                           ),
-                        ),
+                        ],
                       ],
                     ),
                   ),
@@ -1826,7 +1833,12 @@ class _PilotHomeState extends State<PilotHome> {
           body: SafeArea(
             child: LayoutBuilder(
               builder: (context, constraints) {
-                final useRail = constraints.maxWidth >= 840;
+                final shortLandscape =
+                    constraints.maxWidth > constraints.maxHeight &&
+                    constraints.maxHeight < 720;
+                final useRail =
+                    constraints.maxWidth >= 840 ||
+                    (shortLandscape && constraints.maxWidth >= 600);
                 final destinations = const [
                   NavigationDestination(
                     icon: Icon(Icons.point_of_sale_outlined),
@@ -1861,7 +1873,7 @@ class _PilotHomeState extends State<PilotHome> {
                       selectedIndex: _tab,
                       onDestinationSelected: (value) =>
                           setState(() => _tab = value),
-                      extended: constraints.maxWidth >= 1120,
+                      extended: constraints.maxWidth >= 1120 && !shortLandscape,
                       minExtendedWidth: 196,
                       labelType: NavigationRailLabelType.all,
                       leading: const Padding(
@@ -1932,14 +1944,26 @@ class _PilotHomeState extends State<PilotHome> {
   Widget _sellPage(List<CatalogItem> catalog) {
     return LayoutBuilder(
       builder: (context, constraints) {
-        final wide = constraints.maxWidth >= 850;
-        final catalogView = _catalogGrid(catalog);
+        final compactLandscape =
+            constraints.maxWidth > constraints.maxHeight &&
+            constraints.maxHeight < 720;
+        final wide =
+            constraints.maxWidth >= 850 ||
+            (compactLandscape && constraints.maxWidth >= 600);
+        final catalogView = _catalogGrid(catalog, compact: compactLandscape);
         final cartView = _cartPanel();
         return wide
             ? Row(
                 children: [
                   Expanded(flex: 3, child: catalogView),
-                  SizedBox(width: 360, child: cartView),
+                  SizedBox(
+                    width: compactLandscape
+                        ? (constraints.maxWidth * .36)
+                              .clamp(280.0, 340.0)
+                              .toDouble()
+                        : 360,
+                    child: cartView,
+                  ),
                 ],
               )
             : Column(
@@ -1952,7 +1976,7 @@ class _PilotHomeState extends State<PilotHome> {
     );
   }
 
-  Widget _catalogGrid(List<CatalogItem> catalog) {
+  Widget _catalogGrid(List<CatalogItem> catalog, {required bool compact}) {
     final query = _searchController.text.trim().toLowerCase();
     final visible = catalog
         .where(
@@ -1962,35 +1986,46 @@ class _PilotHomeState extends State<PilotHome> {
         )
         .toList();
     return Padding(
-      padding: const EdgeInsets.fromLTRB(16, 12, 16, 8),
+      padding: EdgeInsets.fromLTRB(
+        compact ? 12 : 16,
+        compact ? 8 : 12,
+        compact ? 12 : 16,
+        8,
+      ),
       child: Column(
         crossAxisAlignment: CrossAxisAlignment.start,
         children: [
-          Text(
-            'Start a sale',
-            style: Theme.of(
-              context,
-            ).textTheme.headlineSmall?.copyWith(fontWeight: FontWeight.w800),
-          ),
-          const SizedBox(height: 4),
-          Text(
-            'Choose items, then review the sale when you are ready.',
-            style: Theme.of(context).textTheme.bodyMedium?.copyWith(
-              color: Theme.of(context).colorScheme.onSurfaceVariant,
+          if (compact)
+            Row(
+              children: [
+                Text(
+                  'Sell',
+                  style: Theme.of(
+                    context,
+                  ).textTheme.titleLarge?.copyWith(fontWeight: FontWeight.w800),
+                ),
+                const SizedBox(width: 12),
+                Expanded(child: _itemSearchField(compact: true)),
+              ],
+            )
+          else ...[
+            Text(
+              'Start a sale',
+              style: Theme.of(
+                context,
+              ).textTheme.headlineSmall?.copyWith(fontWeight: FontWeight.w800),
             ),
-          ),
-          const SizedBox(height: 16),
-          TextField(
-            controller: _searchController,
-            onChanged: (_) => setState(() {}),
-            decoration: const InputDecoration(
-              prefixIcon: Icon(Icons.search),
-              hintText: 'Search items',
-              filled: true,
-              border: OutlineInputBorder(borderSide: BorderSide.none),
+            const SizedBox(height: 4),
+            Text(
+              'Choose items, then review the sale when you are ready.',
+              style: Theme.of(context).textTheme.bodyMedium?.copyWith(
+                color: Theme.of(context).colorScheme.onSurfaceVariant,
+              ),
             ),
-          ),
-          const SizedBox(height: 12),
+            const SizedBox(height: 16),
+            _itemSearchField(),
+          ],
+          SizedBox(height: compact ? 8 : 12),
           Wrap(
             spacing: 8,
             runSpacing: 8,
@@ -2004,7 +2039,7 @@ class _PilotHomeState extends State<PilotHome> {
                 )
                 .toList(growable: false),
           ),
-          const SizedBox(height: 12),
+          SizedBox(height: compact ? 8 : 12),
           Expanded(
             child: visible.isEmpty
                 ? Center(
@@ -2030,13 +2065,12 @@ class _PilotHomeState extends State<PilotHome> {
                     ),
                   )
                 : GridView.builder(
-                    gridDelegate:
-                        const SliverGridDelegateWithMaxCrossAxisExtent(
-                          maxCrossAxisExtent: 220,
-                          mainAxisSpacing: 14,
-                          crossAxisSpacing: 14,
-                          childAspectRatio: .76,
-                        ),
+                    gridDelegate: SliverGridDelegateWithMaxCrossAxisExtent(
+                      maxCrossAxisExtent: compact ? 180 : 220,
+                      mainAxisSpacing: compact ? 8 : 14,
+                      crossAxisSpacing: compact ? 8 : 14,
+                      childAspectRatio: compact ? 1.1 : .76,
+                    ),
                     itemCount: visible.length,
                     itemBuilder: (context, index) {
                       final item = visible[index];
@@ -2048,12 +2082,12 @@ class _PilotHomeState extends State<PilotHome> {
                           child: Opacity(
                             opacity: item.available ? 1 : .45,
                             child: Padding(
-                              padding: const EdgeInsets.all(12),
+                              padding: EdgeInsets.all(compact ? 8 : 12),
                               child: Column(
                                 crossAxisAlignment: CrossAxisAlignment.start,
                                 children: [
-                                  _sellItemImage(item),
-                                  const SizedBox(height: 10),
+                                  _sellItemImage(item, compact: compact),
+                                  SizedBox(height: compact ? 6 : 10),
                                   Text(
                                     item.name,
                                     maxLines: 1,
@@ -2064,7 +2098,7 @@ class _PilotHomeState extends State<PilotHome> {
                                         ?.copyWith(fontWeight: FontWeight.w800),
                                   ),
                                   if (item.available) ...[
-                                    const SizedBox(height: 8),
+                                    SizedBox(height: compact ? 4 : 8),
                                     Row(
                                       children: [
                                         IconButton.filledTonal(
@@ -2126,10 +2160,24 @@ class _PilotHomeState extends State<PilotHome> {
     );
   }
 
-  Widget _sellItemImage(CatalogItem item) {
+  Widget _itemSearchField({bool compact = false}) => TextField(
+    controller: _searchController,
+    onChanged: (_) => setState(() {}),
+    decoration: InputDecoration(
+      prefixIcon: const Icon(Icons.search),
+      hintText: 'Search items',
+      isDense: compact,
+      contentPadding: EdgeInsets.symmetric(
+        horizontal: 14,
+        vertical: compact ? 10 : 16,
+      ),
+    ),
+  );
+
+  Widget _sellItemImage(CatalogItem item, {required bool compact}) {
     final imageUrl = item.thumbnailUrl ?? item.imageUrl;
     Widget fallback() => Container(
-      height: 96,
+      height: compact ? 56 : 96,
       width: double.infinity,
       decoration: BoxDecoration(
         color: Theme.of(context).colorScheme.primaryContainer,
@@ -2148,7 +2196,7 @@ class _PilotHomeState extends State<PilotHome> {
       borderRadius: BorderRadius.circular(10),
       child: CachedNetworkImage(
         imageUrl: imageUrl,
-        height: 96,
+        height: compact ? 56 : 96,
         width: double.infinity,
         fit: BoxFit.cover,
         memCacheWidth: 360,
