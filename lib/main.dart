@@ -2562,45 +2562,70 @@ class _PilotHomeState extends State<PilotHome> {
         Expanded(
           child: _receipts.isEmpty
               ? const Center(child: Text('Completed sales will appear here.'))
-              : ListView.separated(
-                  itemCount: _receipts.length,
-                  separatorBuilder: (_, _) => const Divider(),
-                  itemBuilder: (context, index) {
-                    final receipt = _receipts[index];
-                    return ListTile(
-                      onTap: () => _showReceipt(receipt),
-                      leading: const CircleAvatar(
-                        child: Icon(Icons.receipt_long_outlined),
-                      ),
-                      title: Text(receipt.number),
-                      subtitle: Column(
-                        crossAxisAlignment: CrossAxisAlignment.start,
-                        mainAxisSize: MainAxisSize.min,
-                        children: [
-                          Text(_receiptTimestamp(receipt.createdAt)),
-                          const SizedBox(height: 2),
-                          Text(
-                            '${receipt.paymentMethod} · ${receipt.syncState}',
+              : Builder(
+                  builder: (context) {
+                    final receiptsByDay = <DateTime, List<SaleReceipt>>{};
+                    for (final receipt in _receipts) {
+                      final day = DateUtils.dateOnly(receipt.createdAt);
+                      receiptsByDay.putIfAbsent(day, () => []).add(receipt);
+                    }
+                    final days = receiptsByDay.entries.toList();
+                    return ListView(
+                      children: [
+                        for (
+                          var dayIndex = 0;
+                          dayIndex < days.length;
+                          dayIndex++
+                        ) ...[
+                          Padding(
+                            padding: EdgeInsets.only(
+                              top: dayIndex == 0 ? 0 : 20,
+                              bottom: 4,
+                            ),
+                            child: Text(
+                              _displayDate(days[dayIndex].key),
+                              style: Theme.of(context).textTheme.titleSmall
+                                  ?.copyWith(fontWeight: FontWeight.w800),
+                            ),
                           ),
+                          for (final receipt in days[dayIndex].value) ...[
+                            _salesReceiptTile(receipt),
+                            const Divider(),
+                          ],
                         ],
-                      ),
-                      trailing: Row(
-                        mainAxisSize: MainAxisSize.min,
-                        children: [
-                          Text(
-                            money(receipt.total),
-                            style: const TextStyle(fontWeight: FontWeight.w700),
-                          ),
-                          IconButton(
-                            tooltip: 'Modify ${receipt.number}',
-                            onPressed: () => _beginSaleEdit(receipt),
-                            icon: const Icon(Icons.edit_outlined),
-                          ),
-                        ],
-                      ),
+                      ],
                     );
                   },
                 ),
+        ),
+      ],
+    ),
+  );
+
+  Widget _salesReceiptTile(SaleReceipt receipt) => ListTile(
+    onTap: () => _showReceipt(receipt),
+    leading: const CircleAvatar(child: Icon(Icons.receipt_long_outlined)),
+    title: Text(receipt.number),
+    subtitle: Column(
+      crossAxisAlignment: CrossAxisAlignment.start,
+      mainAxisSize: MainAxisSize.min,
+      children: [
+        Text(_receiptTimestamp(receipt.createdAt)),
+        const SizedBox(height: 2),
+        Text('${receipt.paymentMethod} · ${receipt.syncState}'),
+      ],
+    ),
+    trailing: Row(
+      mainAxisSize: MainAxisSize.min,
+      children: [
+        Text(
+          money(receipt.total),
+          style: const TextStyle(fontWeight: FontWeight.w700),
+        ),
+        IconButton(
+          tooltip: 'Modify ${receipt.number}',
+          onPressed: () => _beginSaleEdit(receipt),
+          icon: const Icon(Icons.edit_outlined),
         ),
       ],
     ),
