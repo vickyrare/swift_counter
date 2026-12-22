@@ -14,6 +14,7 @@ import 'package:flutter/services.dart';
 import 'package:flutter_image_compress/flutter_image_compress.dart';
 import 'package:image_picker/image_picker.dart';
 import 'package:internet_connection_checker_plus/internet_connection_checker_plus.dart';
+import 'package:share_plus/share_plus.dart';
 import 'package:shared_preferences/shared_preferences.dart';
 
 Future<void> main() async {
@@ -1680,7 +1681,7 @@ class _PilotHomeState extends State<PilotHome> {
             ),
             const SizedBox(height: 8),
             OutlinedButton.icon(
-              onPressed: () {},
+              onPressed: () => _shareReceipt(receipt),
               icon: const Icon(Icons.ios_share_outlined),
               label: const Text('Share receipt'),
             ),
@@ -1688,6 +1689,38 @@ class _PilotHomeState extends State<PilotHome> {
         ),
       ),
     );
+  }
+
+  Future<void> _shareReceipt(SaleReceipt receipt) async {
+    final receiptText = [
+      widget.businessName,
+      'Receipt ${receipt.number}',
+      _receiptTimestamp(receipt.createdAt),
+      '',
+      ...receipt.lines.map(
+        (line) => '${line.quantity} × ${line.item.name} — ${money(line.total)}',
+      ),
+      '',
+      'Total: ${money(receipt.total)}',
+      'Payment: ${receipt.paymentMethod}',
+      '',
+      'SwiftCounter · A Cistem Code project',
+    ].join('\n');
+    try {
+      await SharePlus.instance.share(
+        ShareParams(
+          text: receiptText,
+          title: 'Receipt ${receipt.number}',
+          subject: 'Receipt ${receipt.number}',
+        ),
+      );
+    } catch (_) {
+      if (mounted) {
+        ScaffoldMessenger.of(context).showSnackBar(
+          const SnackBar(content: Text('Unable to open the share sheet.')),
+        );
+      }
+    }
   }
 
   void _showSaleAudit(SaleReceipt receipt) {
