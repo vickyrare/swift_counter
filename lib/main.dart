@@ -2531,7 +2531,9 @@ class _PilotHomeState extends State<PilotHome> {
               searching
                   ? 'Receipt search across all dates'
                   : 'Sales from ${_reportRangeLabel()}',
-              style: const TextStyle(color: Colors.black54),
+              style: TextStyle(
+                color: Theme.of(context).colorScheme.onSurfaceVariant,
+              ),
             ),
             const SizedBox(height: 16),
             TextField(
@@ -2554,20 +2556,73 @@ class _PilotHomeState extends State<PilotHome> {
               ),
             ),
             const SizedBox(height: 16),
-            SizedBox(
-              height: 38,
-              child: ListView.separated(
-                scrollDirection: Axis.horizontal,
-                itemCount: ReportPeriod.values.length,
-                separatorBuilder: (_, _) => const SizedBox(width: 8),
-                itemBuilder: (context, index) {
-                  final period = ReportPeriod.values[index];
-                  return ChoiceChip(
-                    label: Text(label(period)),
-                    selected: _reportPeriod == period,
-                    onSelected: (_) => setState(() => _reportPeriod = period),
-                  );
-                },
+            Wrap(
+              spacing: 8,
+              runSpacing: 8,
+              children: ReportPeriod.values
+                  .map(
+                    (period) => ChoiceChip(
+                      label: Text(label(period)),
+                      selected: _reportPeriod == period,
+                      onSelected: (selected) {
+                        if (selected) {
+                          setState(() => _reportPeriod = period);
+                        }
+                      },
+                    ),
+                  )
+                  .toList(growable: false),
+            ),
+            const SizedBox(height: 12),
+            Semantics(
+              label:
+                  'Selected ${label(_reportPeriod).toLowerCase()} report range: ${_reportRangeLabel()}',
+              child: Container(
+                width: double.infinity,
+                padding: const EdgeInsets.all(14),
+                decoration: BoxDecoration(
+                  color: Theme.of(context).colorScheme.secondaryContainer,
+                  borderRadius: BorderRadius.circular(12),
+                ),
+                child: Row(
+                  children: [
+                    Icon(
+                      Icons.date_range_outlined,
+                      color: Theme.of(context).colorScheme.onSecondaryContainer,
+                    ),
+                    const SizedBox(width: 10),
+                    Expanded(
+                      child: ExcludeSemantics(
+                        child: Column(
+                          crossAxisAlignment: CrossAxisAlignment.start,
+                          mainAxisSize: MainAxisSize.min,
+                          children: [
+                            Text(
+                              '${label(_reportPeriod)} range',
+                              style: Theme.of(context).textTheme.labelLarge
+                                  ?.copyWith(
+                                    color: Theme.of(
+                                      context,
+                                    ).colorScheme.onSecondaryContainer,
+                                  ),
+                            ),
+                            const SizedBox(height: 2),
+                            Text(
+                              _reportRangeLabel(),
+                              style: Theme.of(context).textTheme.titleMedium
+                                  ?.copyWith(
+                                    color: Theme.of(
+                                      context,
+                                    ).colorScheme.onSecondaryContainer,
+                                    fontWeight: FontWeight.w800,
+                                  ),
+                            ),
+                          ],
+                        ),
+                      ),
+                    ),
+                  ],
+                ),
               ),
             ),
             if (_reportPeriod == ReportPeriod.custom) ...[
