@@ -39,7 +39,7 @@ class SwiftCounterApp extends StatefulWidget {
 
 class _SwiftCounterAppState extends State<SwiftCounterApp> {
   static const _themePreferenceKey = 'appearance.themeMode';
-  ThemeMode _themeMode = ThemeMode.system;
+  ThemeMode _themeMode = ThemeMode.light;
 
   @override
   void initState() {
@@ -56,7 +56,7 @@ class _SwiftCounterAppState extends State<SwiftCounterApp> {
           ? ThemeMode.dark
           : stored == ThemeMode.light.name
           ? ThemeMode.light
-          : ThemeMode.system;
+          : ThemeMode.light;
     });
   }
 
@@ -886,9 +886,20 @@ class NetworkReceiptPrinter {
 
 String _receiptTimestamp(DateTime dateTime) {
   final local = dateTime.toLocal();
+  return '${_displayDate(local)} ${_displayTime(local)}';
+}
+
+String _displayDate(DateTime dateTime) {
+  final local = dateTime.toLocal();
   String twoDigits(int value) => value.toString().padLeft(2, '0');
-  return '${local.year}-${twoDigits(local.month)}-${twoDigits(local.day)} '
-      '${twoDigits(local.hour)}:${twoDigits(local.minute)}';
+  return '${twoDigits(local.day)}/${twoDigits(local.month)}/${local.year}';
+}
+
+String _displayTime(DateTime dateTime) {
+  final local = dateTime.toLocal();
+  final hour = local.hour % 12 == 0 ? 12 : local.hour % 12;
+  final minute = local.minute.toString().padLeft(2, '0');
+  return '$hour:$minute ${local.hour >= 12 ? 'PM' : 'AM'}';
 }
 
 class CartLine {
@@ -1166,9 +1177,9 @@ class _PilotHomeState extends State<PilotHome> {
   String _reportRangeLabel() {
     final start = _reportRangeStart;
     final end = _reportRangeEnd;
-    String date(DateTime value) =>
-        '${value.day.toString().padLeft(2, '0')}/${value.month.toString().padLeft(2, '0')}/${value.year}';
-    return start == end ? date(start) : '${date(start)} – ${date(end)}';
+    return start == end
+        ? _displayDate(start)
+        : '${_displayDate(start)} – ${_displayDate(end)}';
   }
 
   Future<void> _pickReportDate({required bool start}) async {
@@ -1607,7 +1618,7 @@ class _PilotHomeState extends State<PilotHome> {
             ),
             const SizedBox(height: 4),
             Text(
-              '${receipt.createdAt.toLocal()}'.split('.').first,
+              _receiptTimestamp(receipt.createdAt),
               style: const TextStyle(color: Colors.black54),
             ),
             const Divider(height: 28),
