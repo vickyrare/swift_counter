@@ -6,9 +6,75 @@ service cloud.firestore {
       return request.auth != null && request.auth.uid == businessId;
     }
 
+    function salePath(businessId, saleId) {
+      return /databases/$(database)/documents/businesses/$(businessId)/sales/$(saleId);
+    }
+
+    function auditPath(businessId, saleId, revision) {
+      return /databases/$(database)/documents/businesses/$(businessId)/sales/$(saleId)/audit/$(revision);
+    }
+
+    function validSaleCreate(businessId, saleId) {
+      return request.resource.data.keys().hasOnly([
+          'number', 'createdAt', 'total', 'paymentMethod', 'lines',
+          'createdBy', 'createdByEmail', 'updatedAt', 'revision'
+        ])
+        && request.resource.data.keys().hasAll([
+          'number', 'createdAt', 'total', 'paymentMethod', 'lines',
+          'createdBy', 'updatedAt', 'revision'
+        ])
+        && request.resource.data.createdBy == request.auth.uid
+        && request.resource.data.number is string
+        && request.resource.data.number.size() <= 24
+        && request.resource.data.total is int
+        && request.resource.data.total >= 0
+        && request.resource.data.paymentMethod in ['Cash', 'Card']
+        && request.resource.data.lines is list
+        && request.resource.data.lines.size() > 0
+        && request.resource.data.revision == 1
+        && existsAfter(auditPath(businessId, saleId, '1'));
+    }
+
+    function validSaleUpdate(businessId, saleId) {
+      return request.resource.data.diff(resource.data).affectedKeys().hasOnly([
+          'lines', 'total', 'updatedAt', 'revision'
+        ])
+        && request.resource.data.total is int
+        && request.resource.data.total >= 0
+        && request.resource.data.lines is list
+        && request.resource.data.lines.size() > 0
+        && request.resource.data.revision ==
+          (resource.data.keys().hasAll(['revision'])
+            ? resource.data.revision + 1
+            : 2)
+        && existsAfter(auditPath(
+          businessId, saleId, string(request.resource.data.revision)
+        ));
+    }
+
+    function validAuditCreate(businessId, saleId, revision) {
+      let sale = getAfter(salePath(businessId, saleId)).data;
+      return request.resource.data.keys().hasOnly([
+          'action', 'actorId', 'actorEmail', 'occurredAt',
+          'serverOccurredAt', 'previousTotal', 'total', 'lineCount', 'revision'
+        ])
+        && request.resource.data.keys().hasAll([
+          'action', 'actorId', 'occurredAt', 'total', 'lineCount', 'revision'
+        ])
+        && revision == string(sale.revision)
+        && request.resource.data.revision == sale.revision
+        && request.resource.data.actorId == request.auth.uid
+        && request.resource.data.total == sale.total
+        && request.resource.data.lineCount == sale.lines.size()
+        && request.resource.data.action in ['created', 'updated'];
+    }
+
     match /businesses/{businessId} {
-      allow create: if ownsBusiness(businessId);
-      allow read, update, delete: if ownsBusiness(businessId);
+      allow create: if ownsBusiness(businessId)
+        && request.resource.data.ownerId == request.auth.uid;
+      allow read: if ownsBusiness(businessId);
+      allow update: if ownsBusiness(businessId)
+        && request.resource.data.ownerId == resource.data.ownerId;
 
       match /categories/{categoryId} {
         allow read, write: if ownsBusiness(businessId);
@@ -19,10 +85,16 @@ service cloud.firestore {
       }
 
       match /sales/{saleId} {
-        allow read, write: if ownsBusiness(businessId);
+        allow read: if ownsBusiness(businessId);
+        allow create: if ownsBusiness(businessId)
+          && validSaleCreate(businessId, saleId);
+        allow update: if ownsBusiness(businessId)
+          && validSaleUpdate(businessId, saleId);
 
-        match /audit/{auditId} {
-          allow read, create: if ownsBusiness(businessId);
+        match /audit/{revision} {
+          allow read: if ownsBusiness(businessId);
+          allow create: if ownsBusiness(businessId)
+            && validAuditCreate(businessId, saleId, revision);
         }
       }
     }

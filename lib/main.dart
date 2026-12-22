@@ -1,4 +1,5 @@
 import 'dart:async';
+import 'dart:convert';
 import 'dart:io';
 import 'dart:math';
 import 'dart:typed_data';
@@ -846,6 +847,7 @@ class SaleReceipt {
     required this.total,
     required this.paymentMethod,
     required this.syncState,
+    required this.revision,
   });
 
   final String id;
@@ -855,6 +857,7 @@ class SaleReceipt {
   final int total;
   final String paymentMethod;
   final String syncState;
+  final int revision;
 
   factory SaleReceipt.fromDocument(
     DocumentSnapshot<Map<String, dynamic>> document,
@@ -874,6 +877,7 @@ class SaleReceipt {
       total: (data['total'] as num?)?.toInt() ?? 0,
       paymentMethod: data['paymentMethod'] as String? ?? 'Unknown',
       syncState: data['syncState'] as String? ?? 'Synced',
+      revision: (data['revision'] as num?)?.toInt() ?? 1,
     );
   }
 
@@ -897,7 +901,6 @@ class SaleReceipt {
     'createdAt': Timestamp.fromDate(createdAt),
     'total': total,
     'paymentMethod': paymentMethod,
-    'syncState': syncState,
     'lines': lines
         .map(
           (line) => {
@@ -916,6 +919,7 @@ class SaleReceipt {
     List<CartLine>? lines,
     int? total,
     String? syncState,
+    int? revision,
   }) => SaleReceipt(
     id: id,
     number: number,
@@ -924,6 +928,7 @@ class SaleReceipt {
     total: total ?? this.total,
     paymentMethod: paymentMethod,
     syncState: syncState ?? this.syncState,
+    revision: revision ?? this.revision,
   );
 }
 
@@ -960,6 +965,7 @@ class _PilotHomeState extends State<PilotHome> {
   bool _printing = false;
   bool _savingSale = false;
   String? _editingReceiptNumber;
+  String? _editingReceiptId;
   final Random _receiptRandom = Random.secure();
   ReportPeriod _reportPeriod = ReportPeriod.daily;
   late DateTime _reportStart;
@@ -985,7 +991,7 @@ class _PilotHomeState extends State<PilotHome> {
   void _startSalesListener() {
     _salesSubscription = _sales
         .orderBy('createdAt', descending: true)
-        .snapshots()
+        .snapshots(includeMetadataChanges: true)
         .listen((snapshot) {
           if (mounted) {
             setState(() {
@@ -1185,6 +1191,7 @@ class _PilotHomeState extends State<PilotHome> {
         ..clear()
         ..addEntries(receipt.lines.map((line) => MapEntry(line.item.id, line)));
       _editingReceiptNumber = receipt.number;
+      _editingReceiptId = receipt.id;
       _tab = 1;
     });
   }
@@ -1193,41 +1200,50 @@ class _PilotHomeState extends State<PilotHome> {
     setState(() {
       _cart.clear();
       _editingReceiptNumber = null;
+      _editingReceiptId = null;
       _tab = 2;
     });
   }
 
   Future<void> _saveSaleEdit() async {
     final receiptNumber = _editingReceiptNumber;
-    if (receiptNumber == null || _cart.isEmpty) return;
+    final receiptId = _editingReceiptId;
+    if (receiptNumber == null || receiptId == null || _cart.isEmpty) return;
     final receiptIndex = _receipts.indexWhere(
-      (receipt) => receipt.number == receiptNumber,
+      (receipt) => receipt.id == receiptId,
     );
     if (receiptIndex < 0) return;
     final revisedReceipt = _receipts[receiptIndex].copyWith(
       lines: _cart.values.toList(growable: false),
       total: _total,
       syncState: _online == true ? 'Synced' : 'Pending sync',
+      revision: _receipts[receiptIndex].revision + 1,
     );
     final originalReceipt = _receipts[receiptIndex];
     setState(() => _savingSale = true);
     try {
       final saleReference = _sales.doc(originalReceipt.id);
-      await saleReference.update({
+      final batch = FirebaseFirestore.instance.batch();
+      batch.update(saleReference, {
         ...revisedReceipt.toDocument(),
         'updatedAt': FieldValue.serverTimestamp(),
-        'revision': FieldValue.increment(1),
+        'revision': revisedReceipt.revision,
       });
-      await _writeSaleAudit(
-        saleReference,
-        action: 'updated',
-        sale: revisedReceipt,
-        previousTotal: originalReceipt.total,
+      batch.set(
+        saleReference.collection('audit').doc('${revisedReceipt.revision}'),
+        _saleAuditDocument(
+          action: 'updated',
+          sale: revisedReceipt,
+          previousTotal: originalReceipt.total,
+          revision: revisedReceipt.revision,
+        ),
       );
+      await batch.commit();
       if (!mounted) return;
       setState(() {
         _cart.clear();
         _editingReceiptNumber = null;
+        _editingReceiptId = null;
         _tab = 2;
       });
       ScaffoldMessenger.of(context).showSnackBar(
@@ -1237,7 +1253,11 @@ class _PilotHomeState extends State<PilotHome> {
       if (mounted) {
         ScaffoldMessenger.of(context).showSnackBar(
           SnackBar(
-            content: Text(error.message ?? 'Unable to save sale changes.'),
+            content: Text(
+              error.code == 'permission-denied'
+                  ? 'This sale was changed elsewhere. Refresh it before editing again.'
+                  : error.message ?? 'Unable to save sale changes.',
+            ),
           ),
         );
       }
@@ -1258,17 +1278,23 @@ class _PilotHomeState extends State<PilotHome> {
       total: _total,
       paymentMethod: method,
       syncState: _online == true ? 'Synced' : 'Pending sync',
+      revision: 1,
     );
     setState(() => _savingSale = true);
     try {
-      await reference.set({
+      final batch = FirebaseFirestore.instance.batch();
+      batch.set(reference, {
         ...receipt.toDocument(),
         'createdBy': widget.user.uid,
         'createdByEmail': widget.user.email,
         'updatedAt': FieldValue.serverTimestamp(),
         'revision': 1,
       });
-      await _writeSaleAudit(reference, action: 'created', sale: receipt);
+      batch.set(
+        reference.collection('audit').doc('1'),
+        _saleAuditDocument(action: 'created', sale: receipt, revision: 1),
+      );
+      await batch.commit();
     } on FirebaseException catch (error) {
       if (mounted) {
         ScaffoldMessenger.of(context).showSnackBar(
@@ -1314,23 +1340,22 @@ class _PilotHomeState extends State<PilotHome> {
     );
   }
 
-  Future<void> _writeSaleAudit(
-    DocumentReference<Map<String, dynamic>> saleReference, {
+  Map<String, dynamic> _saleAuditDocument({
     required String action,
     required SaleReceipt sale,
+    required int revision,
     int? previousTotal,
-  }) {
-    return saleReference.collection('audit').add({
-      'action': action,
-      'actorId': widget.user.uid,
-      'actorEmail': widget.user.email,
-      'occurredAt': Timestamp.fromDate(DateTime.now()),
-      'serverOccurredAt': FieldValue.serverTimestamp(),
-      'previousTotal': previousTotal,
-      'total': sale.total,
-      'lineCount': sale.lines.length,
-    });
-  }
+  }) => {
+    'action': action,
+    'actorId': widget.user.uid,
+    'actorEmail': widget.user.email,
+    'occurredAt': Timestamp.fromDate(DateTime.now()),
+    'serverOccurredAt': FieldValue.serverTimestamp(),
+    'previousTotal': previousTotal,
+    'total': sale.total,
+    'lineCount': sale.lines.length,
+    'revision': revision,
+  };
 
   Future<void> _printReceipt(SaleReceipt receipt) async {
     final config = _printerConfig;
@@ -1491,6 +1516,7 @@ class _PilotHomeState extends State<PilotHome> {
         total: 100,
         paymentMethod: 'Test',
         syncState: 'Local',
+        revision: 1,
       ),
     );
   }
@@ -2290,8 +2316,12 @@ class _PilotHomeState extends State<PilotHome> {
         ),
         const SizedBox(height: 8),
         Text(
-          _online == true
-              ? 'All local pilot sales are synced.'
+          _online == null
+              ? 'Checking sale sync status…'
+              : _receipts
+                    .where((receipt) => receipt.syncState == 'Pending sync')
+                    .isEmpty
+              ? 'All recorded sales are synced.'
               : '${_receipts.where((receipt) => receipt.syncState == 'Pending sync').length} sale(s) awaiting sync.',
         ),
         const SizedBox(height: 16),
@@ -2608,6 +2638,10 @@ class VendorCatalogTab extends StatelessWidget {
       .doc(businessId)
       .collection('categories');
 
+  String _categoryDocumentId(String name) => base64Url
+      .encode(utf8.encode(name.trim().toLowerCase()))
+      .replaceAll('=', '');
+
   Future<bool> _categoryNameExists(String name, {String? exceptId}) async {
     final normalizedName = name.trim().toLowerCase();
     final categories = await _categories.get();
@@ -2652,11 +2686,11 @@ class VendorCatalogTab extends StatelessWidget {
                 }
                 return;
               }
-              await _categories.add({
+              await _categories.doc(_categoryDocumentId(name)).set({
                 'name': name,
                 'nameKey': name.toLowerCase(),
                 'createdAt': FieldValue.serverTimestamp(),
-              });
+              }, SetOptions(merge: true));
               if (dialogContext.mounted) Navigator.pop(dialogContext);
             },
             child: const Text('Add'),
@@ -2713,12 +2747,17 @@ class VendorCatalogTab extends StatelessWidget {
                   .collection('items')
                   .where('category', isEqualTo: category.name)
                   .get();
-              await _categories.doc(category.id).update({
+              final replacement = _categories.doc(_categoryDocumentId(name));
+              await replacement.set({
                 'name': name,
                 'nameKey': name.toLowerCase(),
+                'createdAt': FieldValue.serverTimestamp(),
                 'updatedAt': FieldValue.serverTimestamp(),
               });
               await _moveItemsToCategory(matchingItems.docs, name);
+              if (replacement.id != category.id) {
+                await _categories.doc(category.id).delete();
+              }
               if (dialogContext.mounted) Navigator.pop(dialogContext);
             },
             child: const Text('Save'),
@@ -3189,26 +3228,18 @@ class _ItemEditorScreenState extends State<ItemEditorScreen> {
       } else if (_removeImage) {
         data['imageUrl'] = FieldValue.delete();
         data['thumbnailUrl'] = FieldValue.delete();
-        try {
-          await storageReference.delete();
-        } on FirebaseException catch (error) {
-          if (error.code != 'object-not-found') {
-            rethrow;
-          }
-        }
-        try {
-          await thumbnailReference.delete();
-        } on FirebaseException catch (error) {
-          if (error.code != 'object-not-found') {
-            rethrow;
-          }
-        }
       }
 
       if (mounted) setState(() => _saveStatus = 'Saving item…');
       await itemReference
           .set(data, SetOptions(merge: true))
           .timeout(const Duration(seconds: 15));
+      if (_removeImage) {
+        await Future.wait([
+          storageReference.delete().catchError((_) {}),
+          thumbnailReference.delete().catchError((_) {}),
+        ]);
+      }
       if (mounted) {
         Navigator.pop(context);
       }
@@ -3269,18 +3300,14 @@ class _ItemEditorScreenState extends State<ItemEditorScreen> {
             .ref('businesses/${widget.businessId}/items/${item.id}.jpg')
             .delete();
       } on FirebaseException catch (error) {
-        if (error.code != 'object-not-found') {
-          rethrow;
-        }
+        debugPrint('Unable to remove item image: ${error.code}');
       }
       try {
         await FirebaseStorage.instance
             .ref('businesses/${widget.businessId}/items/${item.id}_thumb.jpg')
             .delete();
       } on FirebaseException catch (error) {
-        if (error.code != 'object-not-found') {
-          rethrow;
-        }
+        debugPrint('Unable to remove item thumbnail: ${error.code}');
       }
       if (mounted) {
         Navigator.pop(context);
