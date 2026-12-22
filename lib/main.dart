@@ -22,10 +22,49 @@ Future<void> main() async {
   runApp(const SwiftCounterApp());
 }
 
-class SwiftCounterApp extends StatelessWidget {
+class SwiftCounterApp extends StatefulWidget {
   const SwiftCounterApp({super.key, this.home});
 
   final Widget? home;
+
+  static Future<void> setThemeMode(BuildContext context, ThemeMode mode) {
+    final state = context.findAncestorStateOfType<_SwiftCounterAppState>();
+    if (state == null) return Future<void>.value();
+    return state.setThemeMode(mode);
+  }
+
+  @override
+  State<SwiftCounterApp> createState() => _SwiftCounterAppState();
+}
+
+class _SwiftCounterAppState extends State<SwiftCounterApp> {
+  static const _themePreferenceKey = 'appearance.themeMode';
+  ThemeMode _themeMode = ThemeMode.system;
+
+  @override
+  void initState() {
+    super.initState();
+    _loadThemeMode();
+  }
+
+  Future<void> _loadThemeMode() async {
+    final preferences = await SharedPreferences.getInstance();
+    final stored = preferences.getString(_themePreferenceKey);
+    if (!mounted || stored == null) return;
+    setState(() {
+      _themeMode = stored == ThemeMode.dark.name
+          ? ThemeMode.dark
+          : stored == ThemeMode.light.name
+          ? ThemeMode.light
+          : ThemeMode.system;
+    });
+  }
+
+  Future<void> setThemeMode(ThemeMode mode) async {
+    setState(() => _themeMode = mode);
+    final preferences = await SharedPreferences.getInstance();
+    await preferences.setString(_themePreferenceKey, mode.name);
+  }
 
   @override
   Widget build(BuildContext context) {
@@ -151,8 +190,8 @@ class SwiftCounterApp extends StatelessWidget {
           indicatorColor: darkColorScheme.secondaryContainer,
         ),
       ),
-      themeMode: ThemeMode.system,
-      home: home ?? const SplashScreen(),
+      themeMode: _themeMode,
+      home: widget.home ?? const SplashScreen(),
     );
   }
 }
@@ -2801,60 +2840,86 @@ class _PilotHomeState extends State<PilotHome> {
     ],
   );
 
-  Widget _settingsPage() => ListView(
-    padding: const EdgeInsets.all(20),
-    children: [
-      Text(
-        'Settings',
-        style: Theme.of(
-          context,
-        ).textTheme.headlineSmall?.copyWith(fontWeight: FontWeight.w800),
-      ),
-      const SizedBox(height: 8),
-      const Text('Pilot Store · PKR · 10% tax'),
-      const SizedBox(height: 20),
-      const ListTile(
-        leading: Icon(Icons.cloud_queue_outlined),
-        title: Text('Offline sales queue'),
-        subtitle: Text(
-          'Local receipt records are ready for the future sync service.',
+  Widget _settingsPage() {
+    final isDark = Theme.of(context).brightness == Brightness.dark;
+    return ListView(
+      padding: const EdgeInsets.all(20),
+      children: [
+        Text(
+          'Settings',
+          style: Theme.of(
+            context,
+          ).textTheme.headlineSmall?.copyWith(fontWeight: FontWeight.w800),
         ),
-      ),
-      ListTile(
-        leading: const Icon(Icons.print_outlined),
-        title: const Text('Receipt printer'),
-        subtitle: Text(
-          _printerConfig?.isConfigured == true
-              ? '${_printerConfig!.host}:${_printerConfig!.port} · '
-                    '${_printerConfig!.paperWidth == ReceiptPaperWidth.mm80 ? '80' : '58'} mm'
-              : 'Set up a Wi-Fi ESC/POS printer or StaticPrint.',
+        const SizedBox(height: 8),
+        const Text('Pilot Store · PKR · 10% tax'),
+        const SizedBox(height: 20),
+        SwitchListTile.adaptive(
+          contentPadding: EdgeInsets.zero,
+          secondary: Icon(
+            isDark ? Icons.dark_mode_outlined : Icons.light_mode_outlined,
+          ),
+          title: const Text('Dark mode'),
+          subtitle: Text(
+            isDark
+                ? 'Using the dark counter appearance.'
+                : 'Using the light counter appearance.',
+          ),
+          value: isDark,
+          onChanged: (enabled) {
+            SwiftCounterApp.setThemeMode(
+              context,
+              enabled ? ThemeMode.dark : ThemeMode.light,
+            );
+          },
         ),
-        trailing: const Icon(Icons.chevron_right),
-        onTap: _configurePrinter,
-      ),
-      if (_printerConfig?.isConfigured == true)
-        FilledButton.icon(
-          onPressed: _printing ? null : _printTestReceipt,
-          icon: const Icon(Icons.print_outlined),
-          label: Text(_printing ? 'Printing…' : 'Print test receipt'),
+        const Divider(),
+        const ListTile(
+          leading: Icon(Icons.cloud_queue_outlined),
+          title: Text('Offline sales queue'),
+          subtitle: Text(
+            'Local receipt records are ready for the future sync service.',
+          ),
         ),
-      const SizedBox(height: 44),
-      const Divider(),
-      const SizedBox(height: 16),
-      const Center(
-        child: Column(
-          children: [
-            Text('SwiftCounter', style: TextStyle(fontWeight: FontWeight.w700)),
-            SizedBox(height: 4),
-            Text(
-              'A Cistem Code project',
-              style: TextStyle(color: Colors.black54, fontSize: 12),
-            ),
-          ],
+        ListTile(
+          leading: const Icon(Icons.print_outlined),
+          title: const Text('Receipt printer'),
+          subtitle: Text(
+            _printerConfig?.isConfigured == true
+                ? '${_printerConfig!.host}:${_printerConfig!.port} · '
+                      '${_printerConfig!.paperWidth == ReceiptPaperWidth.mm80 ? '80' : '58'} mm'
+                : 'Set up a Wi-Fi ESC/POS printer or StaticPrint.',
+          ),
+          trailing: const Icon(Icons.chevron_right),
+          onTap: _configurePrinter,
         ),
-      ),
-    ],
-  );
+        if (_printerConfig?.isConfigured == true)
+          FilledButton.icon(
+            onPressed: _printing ? null : _printTestReceipt,
+            icon: const Icon(Icons.print_outlined),
+            label: Text(_printing ? 'Printing…' : 'Print test receipt'),
+          ),
+        const SizedBox(height: 44),
+        const Divider(),
+        const SizedBox(height: 16),
+        const Center(
+          child: Column(
+            children: [
+              Text(
+                'SwiftCounter',
+                style: TextStyle(fontWeight: FontWeight.w700),
+              ),
+              SizedBox(height: 4),
+              Text(
+                'A Cistem Code project',
+                style: TextStyle(color: Colors.black54, fontSize: 12),
+              ),
+            ],
+          ),
+        ),
+      ],
+    );
+  }
 }
 
 class CatalogCategory {
