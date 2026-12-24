@@ -14,6 +14,7 @@ import 'package:flutter/services.dart';
 import 'package:flutter_image_compress/flutter_image_compress.dart';
 import 'package:image_picker/image_picker.dart';
 import 'package:internet_connection_checker_plus/internet_connection_checker_plus.dart';
+import 'package:package_info_plus/package_info_plus.dart';
 import 'package:share_plus/share_plus.dart';
 import 'package:shared_preferences/shared_preferences.dart';
 
@@ -1183,6 +1184,7 @@ class _PilotHomeState extends State<PilotHome> {
   ReceiptPrinterConfig? _printerConfig;
   bool _printing = false;
   bool _savingSale = false;
+  String? _appVersion;
   String? _editingReceiptNumber;
   String? _editingReceiptId;
   final Random _receiptRandom = Random.secure();
@@ -1195,6 +1197,7 @@ class _PilotHomeState extends State<PilotHome> {
     super.initState();
     _startConnectionMonitor();
     _loadPrinterConfig();
+    _loadAppVersion();
     _startSalesListener();
     final today = DateUtils.dateOnly(DateTime.now());
     _reportStart = today;
@@ -1206,6 +1209,20 @@ class _PilotHomeState extends State<PilotHome> {
       .collection('businesses')
       .doc(widget.businessId)
       .collection('sales');
+
+  Future<void> _loadAppVersion() async {
+    try {
+      final packageInfo = await PackageInfo.fromPlatform();
+      if (mounted) {
+        setState(
+          () => _appVersion =
+              '${packageInfo.version} (build ${packageInfo.buildNumber})',
+        );
+      }
+    } catch (_) {
+      if (mounted) setState(() => _appVersion = 'Version unavailable');
+    }
+  }
 
   void _startSalesListener() {
     _salesSubscription = _sales
@@ -3289,6 +3306,15 @@ class _PilotHomeState extends State<PilotHome> {
                     ),
                   ),
                 ],
+              ),
+            ),
+            const SizedBox(height: 16),
+            Card(
+              child: ListTile(
+                contentPadding: const EdgeInsets.all(16),
+                leading: const Icon(Icons.info_outline),
+                title: const Text('App version'),
+                subtitle: Text(_appVersion ?? 'Loading version…'),
               ),
             ),
           ],
