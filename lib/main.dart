@@ -18,6 +18,9 @@ import 'package:package_info_plus/package_info_plus.dart';
 import 'package:share_plus/share_plus.dart';
 import 'package:shared_preferences/shared_preferences.dart';
 
+const _buildCommit = String.fromEnvironment('BUILD_COMMIT');
+const _buildDate = String.fromEnvironment('BUILD_DATE');
+
 enum CurrencyFormat {
   pkr('Pakistani rupee', 'PKR', 'Rs'),
   usd('US dollar', 'USD', r'$'),
@@ -3314,7 +3317,11 @@ class _PilotHomeState extends State<PilotHome> {
                 contentPadding: const EdgeInsets.all(16),
                 leading: const Icon(Icons.info_outline),
                 title: const Text('App version'),
-                subtitle: Text(_appVersion ?? 'Loading version…'),
+                subtitle: Text(
+                  '${_appVersion ?? 'Loading version…'}\n'
+                  'Commit: ${_buildCommit.isEmpty ? 'Local build' : _buildCommit}\n'
+                  'Built: ${_buildDate.isEmpty ? 'Local build' : _buildDate}',
+                ),
               ),
             ),
           ],
