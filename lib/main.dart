@@ -2,7 +2,9 @@ import 'dart:async';
 import 'dart:convert';
 import 'dart:io';
 import 'dart:math';
+import 'dart:typed_data';
 
+import 'package:audioplayers/audioplayers.dart';
 import 'package:cached_network_image/cached_network_image.dart';
 import 'package:cloud_firestore/cloud_firestore.dart';
 import 'package:firebase_auth/firebase_auth.dart';
@@ -10,7 +12,6 @@ import 'package:firebase_core/firebase_core.dart';
 import 'package:firebase_storage/firebase_storage.dart';
 import 'package:esc_pos_utils_plus/esc_pos_utils_plus.dart';
 import 'package:flutter/material.dart';
-import 'package:flutter/services.dart';
 import 'package:flutter_image_compress/flutter_image_compress.dart';
 import 'package:image_picker/image_picker.dart';
 import 'package:internet_connection_checker_plus/internet_connection_checker_plus.dart';
@@ -1179,6 +1180,7 @@ class _PilotHomeState extends State<PilotHome> {
   final TextEditingController _searchController = TextEditingController();
   final TextEditingController _receiptSearchController =
       TextEditingController();
+  final AudioPlayer _saleCompletePlayer = AudioPlayer();
   int _tab = 0;
   String _category = 'All';
   bool? _online;
@@ -1272,6 +1274,7 @@ class _PilotHomeState extends State<PilotHome> {
     _salesSubscription?.cancel();
     _searchController.dispose();
     _receiptSearchController.dispose();
+    unawaited(_saleCompletePlayer.dispose());
     super.dispose();
   }
 
@@ -1569,7 +1572,7 @@ class _PilotHomeState extends State<PilotHome> {
     setState(() {
       _cart.clear();
     });
-    unawaited(SystemSound.play(SystemSoundType.alert));
+    unawaited(_playSaleCompleteSound());
     showDialog<void>(
       context: context,
       builder: (context) => AlertDialog(
@@ -1600,6 +1603,15 @@ class _PilotHomeState extends State<PilotHome> {
         ],
       ),
     );
+  }
+
+  Future<void> _playSaleCompleteSound() async {
+    try {
+      await _saleCompletePlayer.stop();
+      await _saleCompletePlayer.play(AssetSource('audio/sale_complete.wav'));
+    } catch (error) {
+      debugPrint('Could not play sale-complete chime: $error');
+    }
   }
 
   Map<String, dynamic> _saleAuditDocument({
