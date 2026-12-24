@@ -826,6 +826,7 @@ class CatalogItem {
     required this.price,
     required this.icon,
     this.available = true,
+    this.isPopular = false,
     this.imageUrl,
     this.thumbnailUrl,
   });
@@ -836,6 +837,7 @@ class CatalogItem {
   final int price;
   final IconData icon;
   final bool available;
+  final bool isPopular;
   final String? imageUrl;
   final String? thumbnailUrl;
 
@@ -850,6 +852,7 @@ class CatalogItem {
       price: (data['price'] as num?)?.toInt() ?? 0,
       icon: iconForCategory(data['category'] as String? ?? ''),
       available: data['available'] as bool? ?? true,
+      isPopular: data['popular'] as bool? ?? false,
       imageUrl: data['imageUrl'] as String?,
       thumbnailUrl: data['thumbnailUrl'] as String?,
     );
@@ -1259,7 +1262,10 @@ class _PilotHomeState extends State<PilotHome> {
   int get _itemCount =>
       _cart.values.fold(0, (total, line) => total + line.quantity);
   bool get _editingSale => _editingReceiptNumber != null;
+  static const _popularFilter = '_popular';
+
   List<String> _categoriesFor(List<CatalogItem> catalog) => [
+    _popularFilter,
     'All',
     ...{for (final item in catalog) item.category},
   ];
@@ -2229,7 +2235,9 @@ class _PilotHomeState extends State<PilotHome> {
     final visible = catalog
         .where(
           (item) =>
-              (_category == 'All' || item.category == _category) &&
+              (_category == 'All' ||
+                  (_category == _popularFilter && item.isPopular) ||
+                  item.category == _category) &&
               (query.isEmpty || item.name.toLowerCase().contains(query)),
         )
         .toList();
@@ -2280,7 +2288,9 @@ class _PilotHomeState extends State<PilotHome> {
             children: _categoriesFor(catalog)
                 .map(
                   (category) => ChoiceChip(
-                    label: Text(category),
+                    label: Text(
+                      category == _popularFilter ? 'Popular' : category,
+                    ),
                     selected: _category == category,
                     onSelected: (_) => setState(() => _category = category),
                   ),
@@ -3750,6 +3760,7 @@ class _ItemEditorScreenState extends State<ItemEditorScreen> {
   XFile? _selectedImage;
   Uint8List? _selectedImageBytes;
   bool _removeImage = false;
+  bool _isPopular = false;
   bool _saving = false;
   String? _error;
   String? _saveStatus;
@@ -3773,6 +3784,7 @@ class _ItemEditorScreenState extends State<ItemEditorScreen> {
           : (widget.item!.price / 100).toStringAsFixed(2),
     );
     _category = widget.item?.category ?? widget.categories.first;
+    _isPopular = widget.item?.isPopular ?? false;
   }
 
   @override
@@ -3824,6 +3836,7 @@ class _ItemEditorScreenState extends State<ItemEditorScreen> {
         'category': _category,
         'price': (price * 100).round(),
         'available': true,
+        'popular': _isPopular,
         'updatedAt': FieldValue.serverTimestamp(),
         if (!_isEditing) 'createdAt': FieldValue.serverTimestamp(),
       };
@@ -4104,6 +4117,17 @@ class _ItemEditorScreenState extends State<ItemEditorScreen> {
               onChanged: _saving
                   ? null
                   : (value) => setState(() => _category = value!),
+            ),
+            const SizedBox(height: 8),
+            SwitchListTile.adaptive(
+              contentPadding: EdgeInsets.zero,
+              secondary: const Icon(Icons.star_outline_rounded),
+              title: const Text('Popular item'),
+              subtitle: const Text('Show this item in the Popular filter.'),
+              value: _isPopular,
+              onChanged: _saving
+                  ? null
+                  : (value) => setState(() => _isPopular = value),
             ),
             if (_saving && _saveStatus != null) ...[
               const SizedBox(height: 16),
