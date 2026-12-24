@@ -65,4 +65,29 @@ void main() {
     await tester.pump();
     expect(find.text(r'$55.00'), findsOneWidget);
   });
+
+  testWidgets('changes item box size immediately from a descendant context', (
+    tester,
+  ) async {
+    SharedPreferences.setMockInitialValues({});
+    await tester.pumpWidget(
+      SwiftCounterApp(
+        home: Scaffold(
+          body: Builder(
+            builder: (context) => FilledButton(
+              key: const ValueKey('change-item-box-size'),
+              onPressed: () =>
+                  SwiftCounterApp.setItemBoxSize(ItemBoxSize.large),
+              child: Text(ItemBoxSizeScope.of(context).label),
+            ),
+          ),
+        ),
+      ),
+    );
+
+    expect(find.text('Medium'), findsOneWidget);
+    await tester.tap(find.byKey(const ValueKey('change-item-box-size')));
+    await tester.pump();
+    expect(find.text('Large'), findsOneWidget);
+  });
 }

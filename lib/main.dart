@@ -34,6 +34,29 @@ enum CurrencyFormat {
       '$symbol${symbol == 'Rs' ? ' ' : ''}${(minorUnits / 100).toStringAsFixed(2)}';
 }
 
+enum ItemBoxSize {
+  small('Small', 'Show more items at once'),
+  medium('Medium', 'Balanced for most counters'),
+  large('Large', 'Make items easier to see and tap');
+
+  const ItemBoxSize(this.label, this.description);
+
+  final String label;
+  final String description;
+
+  double maxCrossAxisExtent(bool compact) => switch (this) {
+    ItemBoxSize.small => compact ? 160 : 180,
+    ItemBoxSize.medium => compact ? 180 : 220,
+    ItemBoxSize.large => compact ? 220 : 300,
+  };
+
+  double childAspectRatio(bool compact) => switch (this) {
+    ItemBoxSize.small => compact ? .8 : .78,
+    ItemBoxSize.medium => compact ? .88 : .76,
+    ItemBoxSize.large => .72,
+  };
+}
+
 class CurrencyScope extends InheritedWidget {
   const CurrencyScope({
     super.key,
@@ -49,6 +72,18 @@ class CurrencyScope extends InheritedWidget {
   @override
   bool updateShouldNotify(CurrencyScope oldWidget) =>
       currency != oldWidget.currency;
+}
+
+class ItemBoxSizeScope extends InheritedWidget {
+  const ItemBoxSizeScope({super.key, required this.size, required super.child});
+
+  final ItemBoxSize size;
+
+  static ItemBoxSize of(BuildContext context) =>
+      context.dependOnInheritedWidgetOfExactType<ItemBoxSizeScope>()!.size;
+
+  @override
+  bool updateShouldNotify(ItemBoxSizeScope oldWidget) => size != oldWidget.size;
 }
 
 Future<void> main() async {
@@ -79,6 +114,15 @@ class SwiftCounterApp extends StatefulWidget {
     return state.setCurrency(currency);
   }
 
+  static ItemBoxSize get itemBoxSize =>
+      _appKey.currentState?._itemBoxSize ?? ItemBoxSize.medium;
+
+  static Future<void> setItemBoxSize(ItemBoxSize size) {
+    final state = _appKey.currentState;
+    if (state == null) return Future<void>.value();
+    return state.setItemBoxSize(size);
+  }
+
   @override
   State<SwiftCounterApp> createState() => _SwiftCounterAppState();
 }
@@ -86,14 +130,17 @@ class SwiftCounterApp extends StatefulWidget {
 class _SwiftCounterAppState extends State<SwiftCounterApp> {
   static const _themePreferenceKey = 'appearance.themeMode';
   static const _currencyPreferenceKey = 'business.currencyFormat';
+  static const _itemBoxSizePreferenceKey = 'catalog.itemBoxSize';
   ThemeMode _themeMode = ThemeMode.light;
   CurrencyFormat _currency = CurrencyFormat.pkr;
+  ItemBoxSize _itemBoxSize = ItemBoxSize.medium;
 
   @override
   void initState() {
     super.initState();
     _loadThemeMode();
     _loadCurrency();
+    _loadItemBoxSize();
   }
 
   Future<void> _loadThemeMode() async {
@@ -132,6 +179,23 @@ class _SwiftCounterAppState extends State<SwiftCounterApp> {
     await preferences.setString(_currencyPreferenceKey, currency.name);
   }
 
+  Future<void> _loadItemBoxSize() async {
+    final preferences = await SharedPreferences.getInstance();
+    final stored = preferences.getString(_itemBoxSizePreferenceKey);
+    final size = ItemBoxSize.values.firstWhere(
+      (candidate) => candidate.name == stored,
+      orElse: () => ItemBoxSize.medium,
+    );
+    if (!mounted) return;
+    setState(() => _itemBoxSize = size);
+  }
+
+  Future<void> setItemBoxSize(ItemBoxSize size) async {
+    setState(() => _itemBoxSize = size);
+    final preferences = await SharedPreferences.getInstance();
+    await preferences.setString(_itemBoxSizePreferenceKey, size.name);
+  }
+
   @override
   Widget build(BuildContext context) {
     const primary = Color(0xFF2563EB);
@@ -150,7 +214,10 @@ class _SwiftCounterAppState extends State<SwiftCounterApp> {
       debugShowCheckedModeBanner: false,
       builder: (context, child) => CurrencyScope(
         currency: _currency,
-        child: child ?? const SizedBox.shrink(),
+        child: ItemBoxSizeScope(
+          size: _itemBoxSize,
+          child: child ?? const SizedBox.shrink(),
+        ),
       ),
       theme: ThemeData(
         colorScheme: colorScheme,
@@ -2158,6 +2225,7 @@ class _PilotHomeState extends State<PilotHome> {
 
   Widget _catalogGrid(List<CatalogItem> catalog, {required bool compact}) {
     final query = _searchController.text.trim().toLowerCase();
+    final itemBoxSize = ItemBoxSizeScope.of(context);
     final visible = catalog
         .where(
           (item) =>
@@ -2246,10 +2314,12 @@ class _PilotHomeState extends State<PilotHome> {
                   )
                 : GridView.builder(
                     gridDelegate: SliverGridDelegateWithMaxCrossAxisExtent(
-                      maxCrossAxisExtent: compact ? 180 : 220,
+                      maxCrossAxisExtent: itemBoxSize.maxCrossAxisExtent(
+                        compact,
+                      ),
                       mainAxisSpacing: compact ? 8 : 14,
                       crossAxisSpacing: compact ? 8 : 14,
-                      childAspectRatio: compact ? .88 : .76,
+                      childAspectRatio: itemBoxSize.childAspectRatio(compact),
                     ),
                     itemCount: visible.length,
                     itemBuilder: (context, index) {
@@ -3042,6 +3112,7 @@ class _PilotHomeState extends State<PilotHome> {
       builder: (context, refreshSettings) {
         final isDark = Theme.of(context).brightness == Brightness.dark;
         final currency = SwiftCounterApp.currency;
+        final itemBoxSize = SwiftCounterApp.itemBoxSize;
         return ListView(
           padding: const EdgeInsets.all(20),
           children: [
@@ -3114,6 +3185,52 @@ class _PilotHomeState extends State<PilotHome> {
                 );
                 if (selected == null) return;
                 await SwiftCounterApp.setCurrency(selected);
+                refreshSettings(() {});
+              },
+            ),
+            const Divider(),
+            ListTile(
+              contentPadding: EdgeInsets.zero,
+              leading: const Icon(Icons.grid_view_rounded),
+              title: const Text('Item box size'),
+              subtitle: Text(itemBoxSize.description),
+              trailing: Text(
+                itemBoxSize.label,
+                style: const TextStyle(fontWeight: FontWeight.w700),
+              ),
+              onTap: () async {
+                final selected = await showModalBottomSheet<ItemBoxSize>(
+                  context: context,
+                  showDragHandle: true,
+                  builder: (sheetContext) => SafeArea(
+                    child: Column(
+                      mainAxisSize: MainAxisSize.min,
+                      children: [
+                        const Padding(
+                          padding: EdgeInsets.fromLTRB(24, 8, 24, 12),
+                          child: Align(
+                            alignment: Alignment.centerLeft,
+                            child: Text(
+                              'Item box size',
+                              style: TextStyle(fontWeight: FontWeight.w800),
+                            ),
+                          ),
+                        ),
+                        for (final option in ItemBoxSize.values)
+                          RadioListTile<ItemBoxSize>(
+                            value: option,
+                            groupValue: itemBoxSize,
+                            title: Text(option.label),
+                            subtitle: Text(option.description),
+                            onChanged: (value) =>
+                                Navigator.pop(sheetContext, value),
+                          ),
+                      ],
+                    ),
+                  ),
+                );
+                if (selected == null) return;
+                await SwiftCounterApp.setItemBoxSize(selected);
                 refreshSettings(() {});
               },
             ),
