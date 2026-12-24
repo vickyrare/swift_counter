@@ -41,4 +41,28 @@ void main() {
     );
     expect(find.text('dark'), findsOneWidget);
   });
+
+  testWidgets('changes currency immediately from a descendant context', (
+    tester,
+  ) async {
+    SharedPreferences.setMockInitialValues({});
+    await tester.pumpWidget(
+      SwiftCounterApp(
+        home: Scaffold(
+          body: Builder(
+            builder: (context) => FilledButton(
+              key: const ValueKey('change-currency'),
+              onPressed: () => SwiftCounterApp.setCurrency(CurrencyFormat.usd),
+              child: Text(money(context, 5500)),
+            ),
+          ),
+        ),
+      ),
+    );
+
+    expect(find.text('Rs 55.00'), findsOneWidget);
+    await tester.tap(find.byKey(const ValueKey('change-currency')));
+    await tester.pump();
+    expect(find.text(r'$55.00'), findsOneWidget);
+  });
 }

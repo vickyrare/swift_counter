@@ -17,6 +17,40 @@ import 'package:internet_connection_checker_plus/internet_connection_checker_plu
 import 'package:share_plus/share_plus.dart';
 import 'package:shared_preferences/shared_preferences.dart';
 
+enum CurrencyFormat {
+  pkr('Pakistani rupee', 'PKR', 'Rs'),
+  usd('US dollar', 'USD', r'$'),
+  gbp('British pound', 'GBP', '£'),
+  eur('Euro', 'EUR', '€'),
+  aud('Australian dollar', 'AUD', r'A$');
+
+  const CurrencyFormat(this.label, this.code, this.symbol);
+
+  final String label;
+  final String code;
+  final String symbol;
+
+  String format(int minorUnits) =>
+      '$symbol${symbol == 'Rs' ? ' ' : ''}${(minorUnits / 100).toStringAsFixed(2)}';
+}
+
+class CurrencyScope extends InheritedWidget {
+  const CurrencyScope({
+    super.key,
+    required this.currency,
+    required super.child,
+  });
+
+  final CurrencyFormat currency;
+
+  static CurrencyFormat of(BuildContext context) =>
+      context.dependOnInheritedWidgetOfExactType<CurrencyScope>()!.currency;
+
+  @override
+  bool updateShouldNotify(CurrencyScope oldWidget) =>
+      currency != oldWidget.currency;
+}
+
 Future<void> main() async {
   WidgetsFlutterBinding.ensureInitialized();
   await Firebase.initializeApp();
@@ -36,18 +70,30 @@ class SwiftCounterApp extends StatefulWidget {
     return state.setThemeMode(mode);
   }
 
+  static CurrencyFormat get currency =>
+      _appKey.currentState?._currency ?? CurrencyFormat.pkr;
+
+  static Future<void> setCurrency(CurrencyFormat currency) {
+    final state = _appKey.currentState;
+    if (state == null) return Future<void>.value();
+    return state.setCurrency(currency);
+  }
+
   @override
   State<SwiftCounterApp> createState() => _SwiftCounterAppState();
 }
 
 class _SwiftCounterAppState extends State<SwiftCounterApp> {
   static const _themePreferenceKey = 'appearance.themeMode';
+  static const _currencyPreferenceKey = 'business.currencyFormat';
   ThemeMode _themeMode = ThemeMode.light;
+  CurrencyFormat _currency = CurrencyFormat.pkr;
 
   @override
   void initState() {
     super.initState();
     _loadThemeMode();
+    _loadCurrency();
   }
 
   Future<void> _loadThemeMode() async {
@@ -69,6 +115,23 @@ class _SwiftCounterAppState extends State<SwiftCounterApp> {
     await preferences.setString(_themePreferenceKey, mode.name);
   }
 
+  Future<void> _loadCurrency() async {
+    final preferences = await SharedPreferences.getInstance();
+    final stored = preferences.getString(_currencyPreferenceKey);
+    final currency = CurrencyFormat.values.firstWhere(
+      (candidate) => candidate.name == stored,
+      orElse: () => CurrencyFormat.pkr,
+    );
+    if (!mounted) return;
+    setState(() => _currency = currency);
+  }
+
+  Future<void> setCurrency(CurrencyFormat currency) async {
+    setState(() => _currency = currency);
+    final preferences = await SharedPreferences.getInstance();
+    await preferences.setString(_currencyPreferenceKey, currency.name);
+  }
+
   @override
   Widget build(BuildContext context) {
     const primary = Color(0xFF2563EB);
@@ -85,6 +148,10 @@ class _SwiftCounterAppState extends State<SwiftCounterApp> {
     return MaterialApp(
       title: 'SwiftCounter',
       debugShowCheckedModeBanner: false,
+      builder: (context, child) => CurrencyScope(
+        currency: _currency,
+        child: child ?? const SizedBox.shrink(),
+      ),
       theme: ThemeData(
         colorScheme: colorScheme,
         scaffoldBackgroundColor: const Color(0xFFF8FAFC),
@@ -783,6 +850,7 @@ class NetworkReceiptPrinter {
   Future<void> printReceipt({
     required SaleReceipt receipt,
     required String businessName,
+    required CurrencyFormat currency,
   }) async {
     if (!config.isConfigured) {
       throw StateError('Set up a receipt printer first.');
@@ -843,7 +911,7 @@ class NetworkReceiptPrinter {
         generator.row([
           PosColumn(text: '${line.quantity} x ${line.item.name}', width: 8),
           PosColumn(
-            text: money(line.total),
+            text: currency.format(line.total),
             width: 4,
             styles: const PosStyles(align: PosAlign.right),
           ),
@@ -855,7 +923,7 @@ class NetworkReceiptPrinter {
       generator.row([
         PosColumn(text: 'TOTAL', width: 6, styles: const PosStyles(bold: true)),
         PosColumn(
-          text: money(receipt.total),
+          text: currency.format(receipt.total),
           width: 6,
           styles: const PosStyles(align: PosAlign.right, bold: true),
         ),
@@ -1419,7 +1487,7 @@ class _PilotHomeState extends State<PilotHome> {
         ),
         title: const Text('Sale complete'),
         content: Text(
-          '${receipt.number}\n${money(receipt.total)} · ${receipt.syncState}',
+          '${receipt.number}\n${money(context, receipt.total)} · ${receipt.syncState}',
         ),
         actions: [
           TextButton(
@@ -1472,9 +1540,11 @@ class _PilotHomeState extends State<PilotHome> {
     }
     setState(() => _printing = true);
     try {
-      await NetworkReceiptPrinter(
-        config,
-      ).printReceipt(receipt: receipt, businessName: widget.businessName);
+      await NetworkReceiptPrinter(config).printReceipt(
+        receipt: receipt,
+        businessName: widget.businessName,
+        currency: CurrencyScope.of(context),
+      );
       if (mounted) {
         ScaffoldMessenger.of(context).showSnackBar(
           const SnackBar(content: Text('Receipt sent to printer.')),
@@ -1652,7 +1722,7 @@ class _PilotHomeState extends State<PilotHome> {
                     Expanded(
                       child: Text('${line.quantity} × ${line.item.name}'),
                     ),
-                    Text(money(line.total)),
+                    Text(money(context, line.total)),
                   ],
                 ),
               ),
@@ -1667,7 +1737,7 @@ class _PilotHomeState extends State<PilotHome> {
                   ),
                 ),
                 Text(
-                  money(receipt.total),
+                  money(context, receipt.total),
                   style: const TextStyle(fontWeight: FontWeight.w700),
                 ),
               ],
@@ -1714,10 +1784,11 @@ class _PilotHomeState extends State<PilotHome> {
       _receiptTimestamp(receipt.createdAt),
       '',
       ...receipt.lines.map(
-        (line) => '${line.quantity} × ${line.item.name} — ${money(line.total)}',
+        (line) =>
+            '${line.quantity} × ${line.item.name} — ${money(context, line.total)}',
       ),
       '',
-      'Total: ${money(receipt.total)}',
+      'Total: ${money(context, receipt.total)}',
       'Payment: ${receipt.paymentMethod}',
       '',
       'SwiftCounter · A Cistem Code project',
@@ -1808,10 +1879,10 @@ class _PilotHomeState extends State<PilotHome> {
                             subtitle: Text(
                               '${event['actorEmail'] as String? ?? 'Vendor'}'
                               '${occurredAt == null ? '' : ' · ${_receiptTimestamp(occurredAt)}'}'
-                              '${previousTotal == null ? '' : '\n${money(previousTotal)} → ${money(total)}'}',
+                              '${previousTotal == null ? '' : '\n${money(context, previousTotal)} → ${money(context, total)}'}',
                             ),
                             trailing: Text(
-                              money(total),
+                              money(context, total),
                               style: const TextStyle(
                                 fontWeight: FontWeight.w700,
                               ),
@@ -2246,7 +2317,7 @@ class _PilotHomeState extends State<PilotHome> {
                                   const Spacer(),
                                   Text(
                                     item.available
-                                        ? money(item.price)
+                                        ? money(context, item.price)
                                         : 'Unavailable',
                                     style: TextStyle(
                                       color: item.available
@@ -2339,7 +2410,7 @@ class _PilotHomeState extends State<PilotHome> {
                 const SizedBox(width: 10),
                 Text('Review sale · $_itemCount items'),
                 const Spacer(),
-                Text(money(_total)),
+                Text(money(context, _total)),
               ],
             ),
           ),
@@ -2410,7 +2481,7 @@ class _PilotHomeState extends State<PilotHome> {
                                     ?.copyWith(fontWeight: FontWeight.w800),
                               ),
                               Text(
-                                money(line.item.price),
+                                money(context, line.item.price),
                                 style: TextStyle(
                                   color: Theme.of(
                                     context,
@@ -2468,8 +2539,8 @@ class _PilotHomeState extends State<PilotHome> {
               _savingSale
                   ? 'Saving…'
                   : _editingSale
-                  ? 'Save changes ${money(_total)}'
-                  : 'Charge ${money(_total)}',
+                  ? 'Save changes ${money(context, _total)}'
+                  : 'Charge ${money(context, _total)}',
             ),
           ),
         ),
@@ -2492,7 +2563,7 @@ class _PilotHomeState extends State<PilotHome> {
               ),
             ),
             Text(
-              money(amount),
+              money(context, amount),
               style: TextStyle(
                 fontWeight: prominent ? FontWeight.w800 : FontWeight.normal,
                 fontSize: prominent ? 18 : 14,
@@ -2519,7 +2590,7 @@ class _PilotHomeState extends State<PilotHome> {
               ).textTheme.titleLarge?.copyWith(fontWeight: FontWeight.w800),
             ),
             const SizedBox(height: 6),
-            Text('Total ${money(_total)}'),
+            Text('Total ${money(context, _total)}'),
             const SizedBox(height: 18),
             FilledButton(
               onPressed: () async {
@@ -2626,7 +2697,7 @@ class _PilotHomeState extends State<PilotHome> {
       mainAxisSize: MainAxisSize.min,
       children: [
         Text(
-          money(receipt.total),
+          money(context, receipt.total),
           style: const TextStyle(fontWeight: FontWeight.w700),
         ),
         IconButton(
@@ -2821,7 +2892,7 @@ class _PilotHomeState extends State<PilotHome> {
                                 const Text('Sales total'),
                                 const SizedBox(height: 4),
                                 Text(
-                                  money(total),
+                                  money(context, total),
                                   style: Theme.of(context)
                                       .textTheme
                                       .headlineSmall
@@ -2889,7 +2960,7 @@ class _PilotHomeState extends State<PilotHome> {
                             '${_receiptTimestamp(receipt.createdAt)} · ${receipt.paymentMethod}',
                           ),
                           trailing: Text(
-                            money(receipt.total),
+                            money(context, receipt.total),
                             style: const TextStyle(fontWeight: FontWeight.w700),
                           ),
                         ),
@@ -2967,85 +3038,135 @@ class _PilotHomeState extends State<PilotHome> {
   );
 
   Widget _settingsPage(BuildContext context) {
-    final isDark = Theme.of(context).brightness == Brightness.dark;
-    return ListView(
-      padding: const EdgeInsets.all(20),
-      children: [
-        Text(
-          'Settings',
-          style: Theme.of(
-            context,
-          ).textTheme.headlineSmall?.copyWith(fontWeight: FontWeight.w800),
-        ),
-        const SizedBox(height: 8),
-        const Text('Pilot Store · PKR · 10% tax'),
-        const SizedBox(height: 20),
-        SwitchListTile.adaptive(
-          contentPadding: EdgeInsets.zero,
-          secondary: Icon(
-            isDark ? Icons.dark_mode_outlined : Icons.light_mode_outlined,
-          ),
-          title: const Text('Dark mode'),
-          subtitle: Text(
-            isDark
-                ? 'Using the dark counter appearance.'
-                : 'Using the light counter appearance.',
-          ),
-          value: isDark,
-          onChanged: (enabled) {
-            SwiftCounterApp.setThemeMode(
-              enabled ? ThemeMode.dark : ThemeMode.light,
-            );
-          },
-        ),
-        const Divider(),
-        const ListTile(
-          leading: Icon(Icons.cloud_queue_outlined),
-          title: Text('Offline sales queue'),
-          subtitle: Text(
-            'Local receipt records are ready for the future sync service.',
-          ),
-        ),
-        ListTile(
-          leading: const Icon(Icons.print_outlined),
-          title: const Text('Receipt printer'),
-          subtitle: Text(
-            _printerConfig?.isConfigured == true
-                ? '${_printerConfig!.host}:${_printerConfig!.port} · '
-                      '${_printerConfig!.paperWidth == ReceiptPaperWidth.mm80 ? '80' : '58'} mm'
-                : 'Set up a Wi-Fi ESC/POS printer or StaticPrint.',
-          ),
-          trailing: const Icon(Icons.chevron_right),
-          onTap: _configurePrinter,
-        ),
-        if (_printerConfig?.isConfigured == true)
-          FilledButton.icon(
-            onPressed: _printing ? null : _printTestReceipt,
-            icon: const Icon(Icons.print_outlined),
-            label: Text(_printing ? 'Printing…' : 'Print test receipt'),
-          ),
-        const SizedBox(height: 44),
-        const Divider(),
-        const SizedBox(height: 16),
-        Center(
-          child: Column(
-            children: [
-              const Text(
-                'SwiftCounter',
-                style: TextStyle(fontWeight: FontWeight.w700),
+    return StatefulBuilder(
+      builder: (context, refreshSettings) {
+        final isDark = Theme.of(context).brightness == Brightness.dark;
+        final currency = SwiftCounterApp.currency;
+        return ListView(
+          padding: const EdgeInsets.all(20),
+          children: [
+            Text(
+              'Settings',
+              style: Theme.of(
+                context,
+              ).textTheme.headlineSmall?.copyWith(fontWeight: FontWeight.w800),
+            ),
+            const SizedBox(height: 8),
+            Text('Pilot Store · ${currency.code} · 10% tax'),
+            const SizedBox(height: 20),
+            SwitchListTile.adaptive(
+              contentPadding: EdgeInsets.zero,
+              secondary: Icon(
+                isDark ? Icons.dark_mode_outlined : Icons.light_mode_outlined,
               ),
-              const SizedBox(height: 4),
-              Text(
-                'A Cistem Code project',
-                style: TextStyle(
-                  color: Theme.of(context).colorScheme.onSurfaceVariant,
-                  fontSize: 12,
-                ),
+              title: const Text('Dark mode'),
+              subtitle: Text(
+                isDark
+                    ? 'Using the dark counter appearance.'
+                    : 'Using the light counter appearance.',
               ),
-            ],
-          ),
-        ),
-      ],
+              value: isDark,
+              onChanged: (enabled) {
+                SwiftCounterApp.setThemeMode(
+                  enabled ? ThemeMode.dark : ThemeMode.light,
+                );
+              },
+            ),
+            const Divider(),
+            ListTile(
+              contentPadding: EdgeInsets.zero,
+              leading: const Icon(Icons.currency_exchange_outlined),
+              title: const Text('Currency format'),
+              subtitle: Text('${currency.label} · ${currency.symbol}'),
+              trailing: const Icon(Icons.chevron_right),
+              onTap: () async {
+                final selected = await showModalBottomSheet<CurrencyFormat>(
+                  context: context,
+                  showDragHandle: true,
+                  builder: (sheetContext) => SafeArea(
+                    child: Column(
+                      mainAxisSize: MainAxisSize.min,
+                      children: [
+                        const Padding(
+                          padding: EdgeInsets.fromLTRB(24, 8, 24, 12),
+                          child: Align(
+                            alignment: Alignment.centerLeft,
+                            child: Text(
+                              'Currency format',
+                              style: TextStyle(fontWeight: FontWeight.w800),
+                            ),
+                          ),
+                        ),
+                        for (final option in CurrencyFormat.values)
+                          RadioListTile<CurrencyFormat>(
+                            value: option,
+                            groupValue: currency,
+                            title: Text(option.label),
+                            subtitle: Text(
+                              '${option.symbol} 12.34 · ${option.code}',
+                            ),
+                            onChanged: (value) =>
+                                Navigator.pop(sheetContext, value),
+                          ),
+                      ],
+                    ),
+                  ),
+                );
+                if (selected == null) return;
+                await SwiftCounterApp.setCurrency(selected);
+                refreshSettings(() {});
+              },
+            ),
+            const Divider(),
+            const ListTile(
+              leading: Icon(Icons.cloud_queue_outlined),
+              title: Text('Offline sales queue'),
+              subtitle: Text(
+                'Local receipt records are ready for the future sync service.',
+              ),
+            ),
+            ListTile(
+              leading: const Icon(Icons.print_outlined),
+              title: const Text('Receipt printer'),
+              subtitle: Text(
+                _printerConfig?.isConfigured == true
+                    ? '${_printerConfig!.host}:${_printerConfig!.port} · '
+                          '${_printerConfig!.paperWidth == ReceiptPaperWidth.mm80 ? '80' : '58'} mm'
+                    : 'Set up a Wi-Fi ESC/POS printer or StaticPrint.',
+              ),
+              trailing: const Icon(Icons.chevron_right),
+              onTap: _configurePrinter,
+            ),
+            if (_printerConfig?.isConfigured == true)
+              FilledButton.icon(
+                onPressed: _printing ? null : _printTestReceipt,
+                icon: const Icon(Icons.print_outlined),
+                label: Text(_printing ? 'Printing…' : 'Print test receipt'),
+              ),
+            const SizedBox(height: 44),
+            const Divider(),
+            const SizedBox(height: 16),
+            Center(
+              child: Column(
+                children: [
+                  const Text(
+                    'SwiftCounter',
+                    style: TextStyle(fontWeight: FontWeight.w700),
+                  ),
+                  const SizedBox(height: 4),
+                  Text(
+                    'A Cistem Code project',
+                    style: TextStyle(
+                      color: Theme.of(context).colorScheme.onSurfaceVariant,
+                      fontSize: 12,
+                    ),
+                  ),
+                ],
+              ),
+            ),
+          ],
+        );
+      },
     );
   }
 }
@@ -3439,7 +3560,7 @@ class VendorCatalogTab extends StatelessWidget {
                       mainAxisSize: MainAxisSize.min,
                       children: [
                         Text(
-                          money(item.price),
+                          money(context, item.price),
                           style: const TextStyle(fontWeight: FontWeight.w700),
                         ),
                         IconButton(
@@ -3898,4 +4019,5 @@ class _ItemEditorScreenState extends State<ItemEditorScreen> {
   }
 }
 
-String money(int paisa) => 'Rs ${(paisa / 100).toStringAsFixed(2)}';
+String money(BuildContext context, int paisa) =>
+    CurrencyScope.of(context).format(paisa);
