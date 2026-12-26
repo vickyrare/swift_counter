@@ -50,15 +50,39 @@ enum ItemBoxSize {
   final String description;
 
   double maxCrossAxisExtent(bool compact) => switch (this) {
-    ItemBoxSize.small => compact ? 160 : 180,
-    ItemBoxSize.medium => compact ? 180 : 220,
-    ItemBoxSize.large => compact ? 220 : 300,
+    ItemBoxSize.small => compact ? 176 : 204,
+    ItemBoxSize.medium => compact ? 216 : 248,
+    ItemBoxSize.large => compact ? 268 : 320,
   };
 
   double childAspectRatio(bool compact) => switch (this) {
-    ItemBoxSize.small => compact ? .8 : .78,
-    ItemBoxSize.medium => compact ? .88 : .76,
-    ItemBoxSize.large => .72,
+    ItemBoxSize.small => compact ? 1.00 : .98,
+    ItemBoxSize.medium => compact ? .96 : .94,
+    ItemBoxSize.large => compact ? .90 : .88,
+  };
+
+  double cardPadding(bool compact) => switch (this) {
+    ItemBoxSize.small => compact ? 8 : 10,
+    ItemBoxSize.medium => compact ? 10 : 12,
+    ItemBoxSize.large => compact ? 12 : 16,
+  };
+
+  double imageHeight(bool compact) => switch (this) {
+    ItemBoxSize.small => compact ? 56 : 80,
+    ItemBoxSize.medium => compact ? 72 : 104,
+    ItemBoxSize.large => compact ? 88 : 132,
+  };
+
+  double quantityControlExtent(bool compact) => switch (this) {
+    ItemBoxSize.small => 48,
+    ItemBoxSize.medium => 48,
+    ItemBoxSize.large => compact ? 48 : 56,
+  };
+
+  double quantityIconSize(bool compact) => switch (this) {
+    ItemBoxSize.small => 20,
+    ItemBoxSize.medium => 24,
+    ItemBoxSize.large => 28,
   };
 }
 
@@ -2367,6 +2391,11 @@ class _PilotHomeState extends State<PilotHome> {
                     itemBuilder: (context, index) {
                       final item = visible[index];
                       final quantity = _cart[item.id]?.quantity ?? 0;
+                      final controlExtent = itemBoxSize.quantityControlExtent(
+                        compact,
+                      );
+                      final iconSize = itemBoxSize.quantityIconSize(compact);
+                      final controlGap = compact ? 4.0 : 8.0;
                       return Card(
                         child: InkWell(
                           borderRadius: BorderRadius.circular(20),
@@ -2374,11 +2403,17 @@ class _PilotHomeState extends State<PilotHome> {
                           child: Opacity(
                             opacity: item.available ? 1 : .45,
                             child: Padding(
-                              padding: EdgeInsets.all(compact ? 8 : 12),
+                              padding: EdgeInsets.all(
+                                itemBoxSize.cardPadding(compact),
+                              ),
                               child: Column(
                                 crossAxisAlignment: CrossAxisAlignment.start,
                                 children: [
-                                  _sellItemImage(item, compact: compact),
+                                  _sellItemImage(
+                                    item,
+                                    compact: compact,
+                                    itemBoxSize: itemBoxSize,
+                                  ),
                                   SizedBox(height: compact ? 6 : 10),
                                   Text(
                                     item.name,
@@ -2393,35 +2428,66 @@ class _PilotHomeState extends State<PilotHome> {
                                     SizedBox(height: compact ? 4 : 8),
                                     Row(
                                       children: [
-                                        IconButton.filledTonal(
-                                          tooltip: 'Remove one ${item.name}',
-                                          onPressed: quantity == 0
-                                              ? null
-                                              : () => _changeQuantity(
-                                                  _cart[item.id]!,
-                                                  -1,
-                                                ),
-                                          icon: const Icon(Icons.remove),
-                                        ),
-                                        Expanded(
-                                          child: Text(
-                                            quantity == 0
-                                                ? (compact ? 'Add' : 'Add item')
-                                                : (compact
-                                                      ? '$quantity'
-                                                      : '$quantity in cart'),
-                                            maxLines: 1,
-                                            overflow: TextOverflow.ellipsis,
-                                            textAlign: TextAlign.center,
-                                            style: const TextStyle(
-                                              fontWeight: FontWeight.w700,
+                                        SizedBox.square(
+                                          dimension: controlExtent,
+                                          child: IconButton.filledTonal(
+                                            tooltip: 'Remove one ${item.name}',
+                                            style: IconButton.styleFrom(
+                                              minimumSize: Size.square(
+                                                controlExtent,
+                                              ),
+                                              padding: EdgeInsets.zero,
+                                              tapTargetSize:
+                                                  MaterialTapTargetSize
+                                                      .shrinkWrap,
+                                            ),
+                                            onPressed: quantity == 0
+                                                ? null
+                                                : () => _changeQuantity(
+                                                    _cart[item.id]!,
+                                                    -1,
+                                                  ),
+                                            icon: Icon(
+                                              Icons.remove,
+                                              size: iconSize,
                                             ),
                                           ),
                                         ),
-                                        IconButton.filled(
-                                          tooltip: 'Add one ${item.name}',
-                                          onPressed: () => _add(item),
-                                          icon: const Icon(Icons.add),
+                                        SizedBox(width: controlGap),
+                                        Expanded(
+                                          child: FittedBox(
+                                            fit: BoxFit.scaleDown,
+                                            child: Text(
+                                              quantity == 0
+                                                  ? 'Add'
+                                                  : '$quantity',
+                                              maxLines: 1,
+                                              style: const TextStyle(
+                                                fontWeight: FontWeight.w700,
+                                              ),
+                                            ),
+                                          ),
+                                        ),
+                                        SizedBox(width: controlGap),
+                                        SizedBox.square(
+                                          dimension: controlExtent,
+                                          child: IconButton.filled(
+                                            tooltip: 'Add one ${item.name}',
+                                            style: IconButton.styleFrom(
+                                              minimumSize: Size.square(
+                                                controlExtent,
+                                              ),
+                                              padding: EdgeInsets.zero,
+                                              tapTargetSize:
+                                                  MaterialTapTargetSize
+                                                      .shrinkWrap,
+                                            ),
+                                            onPressed: () => _add(item),
+                                            icon: Icon(
+                                              Icons.add,
+                                              size: iconSize,
+                                            ),
+                                          ),
                                         ),
                                       ],
                                     ),
@@ -2470,10 +2536,15 @@ class _PilotHomeState extends State<PilotHome> {
     ),
   );
 
-  Widget _sellItemImage(CatalogItem item, {required bool compact}) {
+  Widget _sellItemImage(
+    CatalogItem item, {
+    required bool compact,
+    required ItemBoxSize itemBoxSize,
+  }) {
     final imageUrl = item.thumbnailUrl ?? item.imageUrl;
+    final height = itemBoxSize.imageHeight(compact);
     Widget fallback() => Container(
-      height: compact ? 56 : 96,
+      height: height,
       width: double.infinity,
       decoration: BoxDecoration(
         color: Theme.of(context).colorScheme.primaryContainer,
@@ -2492,7 +2563,7 @@ class _PilotHomeState extends State<PilotHome> {
       borderRadius: BorderRadius.circular(10),
       child: CachedNetworkImage(
         imageUrl: imageUrl,
-        height: compact ? 56 : 96,
+        height: height,
         width: double.infinity,
         fit: BoxFit.cover,
         memCacheWidth: 360,

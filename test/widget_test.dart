@@ -90,4 +90,31 @@ void main() {
     await tester.pump();
     expect(find.text('Large'), findsOneWidget);
   });
+
+  test('item box size profiles scale card content together', () {
+    expect(
+      ItemBoxSize.small.maxCrossAxisExtent(false),
+      lessThan(ItemBoxSize.medium.maxCrossAxisExtent(false)),
+    );
+    expect(
+      ItemBoxSize.medium.maxCrossAxisExtent(false),
+      lessThan(ItemBoxSize.large.maxCrossAxisExtent(false)),
+    );
+    expect(
+      ItemBoxSize.small.imageHeight(false),
+      lessThan(ItemBoxSize.medium.imageHeight(false)),
+    );
+    expect(
+      ItemBoxSize.medium.imageHeight(false),
+      lessThan(ItemBoxSize.large.imageHeight(false)),
+    );
+    expect(
+      ItemBoxSize.small.quantityControlExtent(false),
+      greaterThanOrEqualTo(48),
+    );
+    expect(
+      ItemBoxSize.medium.quantityControlExtent(false),
+      greaterThanOrEqualTo(48),
+    );
+  });
 }
